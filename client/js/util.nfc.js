@@ -470,7 +470,14 @@ export async function maybePromptClaim() {
 		} catch (e) {}
 		return;
 	}
-	if (data.claimed !== false || data.claimMode === 'open') return;
+	if (data.claimed !== false) return;
+	// Zero-input nodes: the first visitor becomes owner automatically. No token
+	// panel, no paste — the claim POST mints an owner secret on the server.
+	// 'open' is the legacy opt-in value kept for nodes upgraded from old builds.
+	if (data.claimMode === 'auto' || data.claimMode === 'open') {
+		await applyClaimToken(null);
+		return;
+	}
 
 	const overlay = document.createElement('div');
 	overlay.id = 'claim-panel';
@@ -605,12 +612,15 @@ function readClaimToken() {
 // into the node owner, which closes the window where a stranger could claim a
 // freshly deployed node first.
 async function applyClaimToken(token) {
+	// A null token means a zero-input node: the server mints an owner secret
+	// for the first caller. A string token is the legacy one-time-token path.
+	const auto = token === null || token === undefined;
 	const banner = showBanner(t('claim.working', 'Claiming this node …'));
 	try {
 		const res = await fetch('/api/claim', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ token })
+			body: JSON.stringify(auto ? {} : { token })
 		});
 		const data = await res.json().catch(() => null);
 		if (!res.ok || !data || !isValidOwnerSecret(data.ownerSecret)) {

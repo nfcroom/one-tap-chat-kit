@@ -205,12 +205,17 @@ await test('deploy.cmd: CRLF, and no quoted program path inside a for /f backquo
 	assert.match(cmd, /tokens=1 delims= " %%U/);
 });
 
-await test('docs: Deploy button steps tell buyers to paste the claim key', async () => {
+await test('docs: default deploy needs no claim key and nothing to paste', async () => {
 	for (const f of ['README.md', 'MANUAL-EN.md']) {
 		const t = readRoot(f);
-		assert.equal(/leave every field/i.test(t) && !/CLAIM_TOKEN/.test(t.slice(t.search(/leave every field/i) - 300, t.search(/leave every field/i) + 300)), false, f);
-		assert.equal(/claim link that the deployer prints/i.test(t), false, f + ' still describes a link the button never prints');
-		assert.match(t, /CLAIM_TOKEN/);
+		// The main flow tells buyers to leave fields alone and open the node —
+		// never to paste a token or open a claim link.
+		assert.match(t, /leave every field/i, f + ' should say to leave fields alone');
+		assert.equal(/paste the token|paste the same token|paste the claim/i.test(t), false, f + ' still asks buyers to paste a token');
+		assert.equal(/claim link that the deployer prints|open `claim-link\.txt`/i.test(t), false, f + ' still describes a claim link');
+		assert.match(t, /first person to open|first open/i, f + ' should explain the zero-input claim');
+		// The optional named-person token path stays documented somewhere.
+		assert.match(t, /CLAIM_TOKEN/, f + ' should keep the optional token as an advanced note');
 	}
 });
 

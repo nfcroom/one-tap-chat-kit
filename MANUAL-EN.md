@@ -59,23 +59,23 @@ it. If you start from the GitHub repository page instead, fork it first and pres
 the button on your fork. If you deploy somebody else's repository, you get a node
 that someone else can change.
 
-1. Open the setup page that came with the kit. It shows a one-time
-   `CLAIM_TOKEN` (press **New key** for a different one). Copy it.
-2. Click **Deploy to Cloudflare** (on the setup page or in the README of your
+1. Click **Deploy to Cloudflare** (on the setup page or in the README of your
    fork). Sign in to Cloudflare and GitHub, and click **Authorize** when asked.
-3. On the setup screen, paste the token into the `CLAIM_TOKEN` field. Leave
-   every other field as it is and click **Deploy**.
-4. When it finishes, Cloudflare shows a `*.workers.dev` address. Open it and
-   paste the same token into the claim box. That is your chat node, now yours.
+2. Leave every field as it is and click **Deploy**. Nothing has to be typed,
+   copied or pasted — no token, no command.
+3. When it finishes, Cloudflare shows a `*.workers.dev` address. Open it right
+   away: the first person to open a new node becomes its owner automatically
+   and permanently. That is your chat node, now yours.
 
 If Cloudflare asks you to choose a `workers.dev` name (new accounts only), pick
 any name and continue.
 
-> The claim key is what stops a stranger taking over a freshly published node.
-> Without a `CLAIM_TOKEN` the node refuses to be claimed. The token is redeemed
-> once and exchanged for a random owner key. If you deploy by hand rather than
-> with the Deploy button or `deploy.cmd`, set `CLAIM_TOKEN` yourself. See "If you
-> deployed by hand" below.
+> The first-open claim is what stops a stranger taking over a freshly published
+> node: the owner key is minted in the first visitor's own browser, once, and
+> nobody else can claim the node afterwards. Open the address yourself right
+> after deployment, before sharing it. An optional `CLAIM_TOKEN` is still
+> honoured if you specifically want to hand ownership to one named person —
+> see "If you deployed by hand" below. Most buyers never need it.
 
 ### Alternative: deploy from your computer
 
@@ -87,18 +87,14 @@ Avoid a path with unusual characters.
 **macOS / Linux:** open a terminal in the kit folder and run:
 
 ```
-CLAIM_TOKEN=$(openssl rand -base64 24 | tr '+/' '-_' | tr -d '=')
-echo "Your claim token: $CLAIM_TOKEN"
-npm install && npm run build && npx wrangler deploy --var "CLAIM_TOKEN:$CLAIM_TOKEN"
+npm install && npm run build && npx wrangler deploy
 ```
 
-Keep the printed token: you paste it into the claim box once the node is up
-(see "If you deployed by hand" below). Note the colon in `CLAIM_TOKEN:`; with an
-equals sign Wrangler creates a variable with the wrong name and the node cannot
-be claimed.
+Then open the `*.workers.dev` address it prints. The first person to open it
+becomes the owner automatically — nothing to paste.
 
-The script does five things: finds Node.js → installs dependencies → builds the
-web app → generates a one-time owner token → publishes it to Cloudflare.
+The script does four things: finds Node.js → installs dependencies → builds the
+web app → publishes it to Cloudflare.
 
 The first run opens a browser and asks you to log in to Cloudflare and click
 **Allow**. This is Cloudflare's normal authorization step; it grants Wrangler
@@ -116,37 +112,39 @@ When it finishes you will see:
 YOUR NODE IS LIVE
 https://your-node.your-subdomain.workers.dev
 
-STEP 1 - open this link once to make the node yours:
-https://your-node.your-subdomain.workers.dev/#claim=xxxxxxxxxxxxxxxxxxxxxxxx
+STEP 1 - open this link in your browser now:
+https://your-node.your-subdomain.workers.dev
 ```
 
-The address is saved to `deployed-url.txt`, the claim link to `claim-link.txt`,
-and the raw token to `claim-token.txt`.
+The address is saved to `deployed-url.txt` and opened in your browser at the
+end of `deploy.cmd`.
 
 > If the last line says the URL could not be read, open
 > <https://dash.cloudflare.com> → **Workers and Pages** and copy the address
-> from there. Your claim token is still in `claim-token.txt`.
+> from there, then open it yourself.
 
 ---
 
 ## 3. Claim the node (do this immediately)
 
-Open the **claim link** the deployer printed. It is opened automatically at the
-end of `deploy.cmd`; otherwise open `claim-link.txt`.
+Open the node address. `deploy.cmd` opens it automatically at the end;
+otherwise open `deployed-url.txt`.
 
-Until you do this, **nobody can claim the node** — not even a stranger who
-guesses the address. Claiming redeems the token: the server generates a fresh
-random owner key and gives it to this browser once. The token itself stops
-working and is no longer a valid owner credential.
+The first person to open a new node becomes its owner automatically: the server
+generates a fresh random owner key and hands it to this browser once. After
+that, **nobody else can claim the node** — not even a stranger who finds the
+address. Do this right after deployment, before sharing the address.
 
 **Back up the owner key** from Settings → Node administration → Backup on the
 device you claimed from. It is the only way back in if you lose that browser.
-`claim-token.txt` no longer works after the exchange.
 
 ### If you deployed by hand
 
-`deploy.cmd` does this for you. If you ran `npx wrangler deploy` yourself, set
-the variable first:
+`deploy.cmd` does this for you. If you ran `npx wrangler deploy` yourself, just
+open the `*.workers.dev` address it prints and the first open claims the node.
+
+If you specifically want to hand ownership to one named person instead of the
+first visitor, you may optionally set `CLAIM_TOKEN` before the first open:
 
 ```
 CLAIM_TOKEN=$(openssl rand -base64 24 | tr '+/' '-_' | tr -d '=')
@@ -154,9 +152,10 @@ echo "$CLAIM_TOKEN"
 npx wrangler deploy --var "CLAIM_TOKEN:$CLAIM_TOKEN"
 ```
 
-then open `https://<your-node>/#claim=<that token>` once. Alternatively set
-`ALLOW_UNCLAIMED=1` to fall back to "the first visitor becomes the owner" —
-only do that on a node nobody else can reach.
+then have that person open `https://<your-node>/#claim=<that token>` once. Note
+the colon in `CLAIM_TOKEN:`; with an equals sign Wrangler creates a variable
+with the wrong name. This path is optional and mostly for existing nodes; new
+buyers do not need it.
 
 ---
 
@@ -449,8 +448,8 @@ operates a service is the one who answers for how it is used.
 | It says a `workers.dev` subdomain is needed | One-time setup: dashboard → Workers and Pages → Set up a subdomain, then run it again |
 | You redeployed and your variables vanished | Check that `keep_vars = true` is still in `wrangler.toml`. Re-add the variables in the dashboard |
 | Deploy stops with a login error | Run `deploy.cmd` again and complete the browser login. Nothing is half-written |
-| Deploy succeeds but no URL is printed | Copy the address manually from the Cloudflare dashboard. Your token is still in `claim-token.txt` |
-| "This node cannot be claimed" | No `CLAIM_TOKEN` is set and `ALLOW_UNCLAIMED` is not `1`. Deploy again with the variable, or set it in the dashboard and open the claim link |
+| Deploy succeeds but no URL is printed | Copy the address manually from the Cloudflare dashboard and open it — the first open claims the node |
+| "This node cannot be claimed" | The node was already claimed by someone else, or a `CLAIM_TOKEN` was set and the wrong token was supplied. If you lost owner access, restore your Owner backup or reset ownership from the dashboard |
 | Tapping the tag does nothing | NFC is off, the screen is asleep, a thick case is in the way, or the tag holds no URI record |
 | "This tag is not registered on this node" | The tag id is unknown to this node, or the tag was deleted. Create a new tag and rewrite |
 | "This tag has been switched off" | The tag is disabled in the admin panel. Turn it back on |
@@ -535,14 +534,12 @@ administration → Owner backup → Restore from backup if you are already insid
 That brings back both your admin access and your tag links.
 
 If you have no backup, you can take the node back from the Cloudflare
-dashboard: open your Worker → Settings → Variables and set **both** a new
-`CLAIM_TOKEN` (at least 20 random letters and digits) **and** a new
-`RESET_OWNER` value, then deploy. The node becomes unclaimed again; open the
-page and enter the new token in the claim box. If you deploy with `deploy.cmd`,
-delete the old `claim-token.txt` first so you do not confuse it with the new
-token. A claim token only works once,
-so an old one never works again. Tags written with a master seed you no longer
-have cannot be recovered — this is why the backup matters.
+dashboard: open your Worker → Settings → Variables and set a new `RESET_OWNER`
+value, then deploy. The node becomes unclaimed again; open the page and the
+first open makes you the owner. (Setting a `CLAIM_TOKEN` as well is optional —
+it lets you hand ownership to one named person instead.) Tags written with a
+master seed you no longer have cannot be recovered — this is why the backup
+matters.
 
 **A busy venue on one Wi-Fi.** Each network address may hold 60 simultaneous
 connections. If many guests share one public address (a cafe, a trade show),

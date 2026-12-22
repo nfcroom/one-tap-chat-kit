@@ -16,29 +16,28 @@ from this GitHub repository page instead, fork it first and press the button on
 your fork. Never deploy somebody else's repository: you would get a node you do
 not control.
 
-1. Open the setup page that came with the kit. It shows a one-time
-   **CLAIM_TOKEN** (press **New key** for a different one). Copy it. Any 20+
-   random letters and digits work too. This key is what lets only you claim the
-   node.
-2. Click **Deploy to Cloudflare** (on your fork, if you forked first). Sign in to Cloudflare and to
-   GitHub when asked, and click **Authorize**. (Both accounts are free. GitHub
-   only keeps your copy of the code, which Cloudflare builds from.)
-3. On the setup screen, paste the token into the **CLAIM_TOKEN** field, leave
-   every other field as it is, and click **Deploy**.
-4. Open your new `workers.dev` address and paste the token into the claim box.
-   This makes the node yours and closes the window in which a stranger could
-   claim it first. (Deploying with `deploy.cmd` instead? It makes the token for
-   you and saves the ready-to-open link in `claim-link.txt`.)
-5. Right after claiming, click **Set up your node & NFC tags** on the home
+1. Click **Deploy to Cloudflare** on the setup page that came with the kit (on
+   your fork, if you forked first). Sign in to Cloudflare and to GitHub when
+   asked, and click **Authorize**. (Both accounts are free. GitHub only keeps
+   your copy of the code, which Cloudflare builds from.)
+2. Leave every field as it is and click **Deploy**. There is nothing to type,
+   copy or paste — no token, no command.
+3. Open your new `workers.dev` address. The first person to open it becomes the
+   owner automatically and permanently. Do this right after deployment, before
+   sharing the address with anyone: the random address is what keeps a stranger
+   from reaching it first. (Deploying with `deploy.cmd` instead? It opens this
+   address for you at the end.)
+4. Right after that, click **Set up your node & NFC tags** on the home
    screen (no room needs to exist first) to set your own name, color and
    contact details under **Settings → Node administration**.
-6. In the same panel, create an NFC tag and write the link it gives you onto the
+5. In the same panel, create an NFC tag and write the link it gives you onto the
    tag — once. The link never has to be rewritten.
-7. Download the **Owner backup** (same panel) and keep it somewhere safe. It is
+6. Download the **Owner backup** (same panel) and keep it somewhere safe. It is
    the way back in from a new phone or browser.
 
-The only value you type is the claim key. You do not need to add other
-variables or run any commands.
+You type nothing and run no commands. If you deploy by hand rather than with the
+button, an optional `CLAIM_TOKEN` is still accepted (see MANUAL-EN.md); most
+buyers never need it.
 
 Brand-new Cloudflare account? Cloudflare asks you to pick a free `workers.dev`
 name once. Pick anything, then continue.
@@ -79,8 +78,10 @@ skewed clocks still agree on which room is "today".
   data kept is room settings, tag registry entries, branding, abuse reports
   (metadata only), encrypted notes left for later — deleted once read or after
   7 days — and encrypted table bottles, kept for at most 72 hours.
-- **Closed by default:** a freshly deployed node cannot be claimed without the
-  one-time claim token, and after that only the owner can create rooms.
+- **Claimed once, by first open:** a freshly deployed node is claimed
+  automatically by the first person to open it, and after that only the owner
+  can create rooms. A `CLAIM_TOKEN` may optionally be set to hand ownership to
+  a specific person instead.
 - **Limits:** 60 connections per address (adjustable from 10 to 250 with the `MAX_CONN_PER_IP` variable, for venues where many phones share one Wi-Fi address), 300 per node, 100 active rooms. Public read endpoints (flow and table bottles) are rate limited too.
 
 The room password is a key-derivation factor and travels only in the URL

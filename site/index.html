@@ -212,6 +212,20 @@
   /* ---------- steps ---------- */
   .steps { margin-top: 8px; }
   #guide { scroll-margin-top: 84px; }
+
+  /* Wizard: one step at a time, driven by .wizard-current on .steps */
+  .wizard-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 18px; }
+  .wizard-dots { display: flex; gap: 7px; }
+  .wizard-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); transition: background .18s, width .18s; }
+  .wizard-dot.on { width: 22px; border-radius: 999px; background: var(--accent); }
+  .wizard-count { font-size: 12px; font-weight: 650; color: var(--ink-3); font-family: var(--mono); }
+  .wizard-actions { display: flex; gap: 10px; margin-top: 22px; }
+  .wizard-actions .btn { min-width: 118px; justify-content: center; }
+  .steps .step { display: none; }
+  .steps .step.wizard-current { display: grid; }
+  .steps:not(.wizard-on) .step { display: grid; }
+  .wizard-nav, .wizard-actions { display: none; }
+  .steps.wizard-on .wizard-nav, .steps.wizard-on .wizard-actions { display: flex; }
   .step {
     display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 22px;
     padding-bottom: 22px;
@@ -263,41 +277,6 @@
   }
   .btn-outline:hover { border-color: var(--accent); color: var(--accent); }
   .btn-outline svg { color: var(--ink-3); }
-  .code-strip {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
-    background: var(--accent-soft);
-    border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
-    border-radius: 12px; padding: 13px 15px; margin-bottom: 4px;
-  }
-  .code-item { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .code-strip .lbl {
-    color: var(--accent-ink); font-size: 10.5px; text-transform: uppercase;
-    letter-spacing: .1em; font-weight: 750;
-  }
-  .code-strip code {
-    color: var(--ink); font-size: 12.5px; line-height: 1.5;
-    background: var(--surface); border: 1px solid var(--line-2);
-    border-radius: 7px; padding: 6px 9px; white-space: nowrap; overflow-x: auto;
-  }
-
-  /* ---------- token generator box ---------- */
-  .token-box {
-    margin: 14px 0 16px; padding: 14px 16px; border-radius: 12px;
-    background: var(--accent-soft);
-    border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
-  }
-  .token-box-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-    margin-bottom: 8px; font-size: 13px; font-weight: 700; color: var(--accent-ink);
-  }
-  .token-box-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .token-val {
-    flex: 1 1 220px; min-width: 0;
-    font-family: var(--mono); font-size: 12.5px; padding: 8px 10px;
-    border-radius: 8px; border: 1px solid var(--line);
-    background: var(--surface); color: var(--ink);
-  }
-  .btn-sm { padding: 8px 13px; font-size: 12.5px; border-radius: 8px; }
 
   .callout {
     display: flex; gap: 11px; align-items: flex-start;
@@ -363,7 +342,6 @@
     .rail { justify-content: flex-start; }
     .step:not(:last-child) .rail::after { display: none; }
     .step-card { padding: 20px 18px; }
-    .code-strip { grid-template-columns: 1fr; }
     .step-title h3 { font-size: 19px; }
     .hero { padding: 58px 20px 66px; }
     .hero h1 { font-size: 32px; letter-spacing: -.035em; }
@@ -450,22 +428,18 @@
       <p data-i18n="guide_p">Everything runs on infrastructure you own, under your own name. Nobody else can see your room, your password, or your messages.</p>
     </div>
 
+    <div class="wizard-nav" aria-hidden="true">
+      <div class="wizard-dots">
+        <span class="wizard-dot on"></span><span class="wizard-dot"></span><span class="wizard-dot"></span><span class="wizard-dot"></span>
+      </div>
+      <span class="wizard-count" id="wizardCount">1 / 4</span>
+    </div>
+
     <article class="step">
       <div class="rail"><div class="step-num">01</div></div>
       <div class="step-card">
-        <div class="step-title"><h3 data-i18n="s1_t">Generate a claim key &amp; deploy your node</h3><span class="time-tag" data-i18n="s1_time">~ 2 min</span></div>
-        <p data-i18n-html="s1_p">First, generate a one-time <strong>CLAIM_TOKEN</strong> below and copy it. Cloudflare will ask you to paste this token during deployment so nobody else can claim your node. Then press Deploy: Cloudflare copies the code into your own GitHub account and publishes it to your own Cloudflare account.</p>
-
-        <div class="token-box">
-          <div class="token-box-head">
-            <span data-i18n="tok_title">One-time CLAIM_TOKEN generator (runs locally in your browser)</span>
-          </div>
-          <div class="token-box-row">
-            <input type="text" readonly class="token-val" id="claimTokenInput" value="" aria-label="CLAIM_TOKEN">
-            <button type="button" class="btn btn-outline btn-sm" id="btnGenToken" data-i18n="tok_gen">New key</button>
-            <button type="button" class="btn btn-dark btn-sm" id="btnCopyToken" data-i18n="tok_copy">Copy</button>
-          </div>
-        </div>
+        <div class="step-title"><h3 data-i18n="s1_t">Deploy your node</h3><span class="time-tag" data-i18n="s1_time">~ 2 min</span></div>
+        <p data-i18n-html="s1_p">Nothing to type or copy. Press Deploy and Cloudflare guides you through each screen with one click: it copies the code into your own GitHub account and publishes it to your own Cloudflare account. Sign in with a Gmail account if you like.</p>
 
         <div class="cta-row">
           <a class="btn btn-dark" data-deploy href="#guide">
@@ -474,11 +448,6 @@
           </a>
         </div>
         <p class="muted" data-deploy-note style="font-size:13px;color:var(--ink-3);margin:12px 0 12px;"></p>
-        <div class="code-strip">
-          <div class="code-item"><span class="lbl">Build</span><code>npm run build</code></div>
-          <div class="code-item"><span class="lbl">Deploy</span><code>npx wrangler deploy</code></div>
-        </div>
-        <p class="muted" style="font-size:13px;color:var(--ink-3);margin:12px 0 0;" data-i18n="s1_build_note">These two values are filled in and run by Cloudflare itself — just leave them as shown.</p>
         <div class="divider-line"></div>
         <div class="cta-row" style="margin-top:16px;">
           <a class="btn btn-outline" data-portable href="#guide">
@@ -501,15 +470,15 @@
     <article class="step">
       <div class="rail"><div class="step-num">02</div></div>
       <div class="step-card">
-        <div class="step-title"><h3 data-i18n="s2_t">Claim the node &amp; customize your brand</h3><span class="time-tag" data-i18n="s2_time">~ 1 min</span></div>
+        <div class="step-title"><h3 data-i18n="s2_t">Open your node &amp; customize your brand</h3><span class="time-tag" data-i18n="s2_time">~ 1 min</span></div>
         <ul class="check-list">
-          <li data-i18n-html="s2_li1"><strong>Deploy to Cloudflare button:</strong> open your new <code>workers.dev</code> site and paste the <code>CLAIM_TOKEN</code> you generated in Step 1 into the Claim panel.</li>
-          <li data-i18n-html="s2_li2"><strong>Windows portable deployer:</strong> it generates a token automatically and opens your claim link once.</li>
-          <li data-i18n-html="s2_li3">Right after claiming, click <strong>Set up your node &amp; NFC tags</strong> on the home screen (no need to open a chat room first) to set your own product name, tagline, and contact email. Changes apply immediately.</li>
+          <li data-i18n-html="s2_li1"><strong>Open your new <code>workers.dev</code> address.</strong> The first person to open it becomes the owner automatically — nothing to paste or confirm. Do this right after deployment, before sharing the address with anyone.</li>
+          <li data-i18n-html="s2_li2">On the home screen, click <strong>Set up your node &amp; NFC tags</strong> (no need to open a chat room first) to set your own product name, tagline, and contact email. Changes apply immediately.</li>
+          <li data-i18n-html="s2_li3">That is it — you own the node. The random address is what keeps strangers from finding it first.</li>
         </ul>
         <div class="callout">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/><path d="M12 8v5m0 3h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-          <div data-i18n-html="s2_callout"><strong>Download the encrypted owner backup</strong> from Node Admin → Owner backup. The claim token is redeemed once; the backup file is the only way back if you lose this browser.</div>
+          <div data-i18n-html="s2_callout"><strong>Download the encrypted owner backup</strong> from Node Admin → Owner backup. It is the only way back if you lose this browser, so save it now.</div>
         </div>
       </div>
     </article>
@@ -560,6 +529,11 @@
         </div>
       </div>
     </article>
+
+    <div class="wizard-actions">
+      <button type="button" class="btn btn-outline" id="wizardPrev" data-i18n="wiz_prev">Previous</button>
+      <button type="button" class="btn btn-primary" id="wizardNext" data-i18n="wiz_next">Next step</button>
+    </div>
   </section>
 
   <section class="privacy">
@@ -605,22 +579,6 @@
     });
   }
 
-  // Generate a strong 32-char CLAIM_TOKEN locally in the browser
-  function makeToken() {
-    var bytes = new Uint8Array(24);
-    crypto.getRandomValues(bytes);
-    var bin = '';
-    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  }
-  var tokenInput = document.getElementById('claimTokenInput');
-  var btnGen = document.getElementById('btnGenToken');
-  var btnCopy = document.getElementById('btnCopyToken');
-  if (tokenInput) tokenInput.value = makeToken();
-  if (btnGen && tokenInput) {
-    btnGen.addEventListener('click', function () { tokenInput.value = makeToken(); });
-  }
-
   // Bilingual dictionary (EN / ZH)
   var I18N = {
     en: {
@@ -632,7 +590,7 @@
       notice_body: 'Built-in browsers inside WeChat, TikTok, Instagram and other apps can lose your login during deployment. Tap the menu and choose “Open in Safari” or “Open in Chrome” first.',
       eyebrow: 'Self-hosted NFC chat · Setup guide',
       hero_h1: 'Your private chat,<br><em>one tap away.</em>',
-      hero_lede: 'Deploy a personal, end-to-end encrypted room to your own free Cloudflare account. No server to manage; it runs on Cloudflare's free plan within its usage limits — about five minutes of work.',
+      hero_lede: 'Deploy a personal, end-to-end encrypted room to your own free Cloudflare account. No server to manage; it runs on Cloudflare\'s free plan within its usage limits — about five minutes of work.',
       btn_deploy: 'Deploy to Cloudflare',
       btn_guide: 'Read the guide',
       fact1: 'Runs in your own account',
@@ -647,26 +605,21 @@
       kicker: 'Setup guide',
       guide_h2: 'Four steps. About five minutes.',
       guide_p: 'Everything runs on infrastructure you own, under your own name. Nobody else can see your room, your password, or your messages.',
-      s1_t: 'Generate a claim key & deploy your node',
+      s1_t: 'Deploy your node',
       s1_time: '~ 2 min',
-      s1_p: 'First, generate a one-time <strong>CLAIM_TOKEN</strong> below and copy it. Cloudflare will ask you to paste this token during deployment so nobody else can claim your node. Then press Deploy: Cloudflare copies the code into your own GitHub account and publishes it to your own Cloudflare account.',
-      tok_title: 'One-time CLAIM_TOKEN generator (runs locally in your browser)',
-      tok_gen: 'New key',
-      tok_copy: 'Copy',
-      tok_copied: 'Copied!',
-      s1_build_note: 'These two values are filled in and run by Cloudflare itself — just leave them as shown.',
+      s1_p: 'Nothing to type or copy. Press Deploy and Cloudflare guides you through each screen with one click: it copies the code into your own GitHub account and publishes it to your own Cloudflare account. Sign in with a Gmail account if you like.',
       btn_portable: 'Windows portable deployer',
       no_install: 'no install needed',
       portable_desc: 'Prefer not to connect GitHub? Unzip the portable build, double-click <code>deploy.cmd</code> and follow the prompts.',
       s1_sub_q: 'Brand-new Cloudflare account?',
       s1_sub_a1: 'Cloudflare asks every account to choose a <code>workers.dev</code> subdomain once before the first publish. If deployment stops with a subdomain message: open Cloudflare Dashboard → <strong>Workers and Pages → Set up a subdomain</strong>, pick any free name, then open your existing project and click <strong>Retry deployment</strong>.',
       s1_sub_a2: 'Do <strong>not</strong> press Deploy to Cloudflare again — that creates a second repository.',
-      s2_t: 'Claim the node & customize your brand',
+      s2_t: 'Open your node & customize your brand',
       s2_time: '~ 1 min',
-      s2_li1: '<strong>Deploy to Cloudflare button:</strong> open your new <code>workers.dev</code> site and paste the <code>CLAIM_TOKEN</code> you generated in Step 1 into the Claim panel.',
-      s2_li2: '<strong>Windows portable deployer:</strong> it generates a token automatically and opens your claim link once.',
-      s2_li3: 'Right after claiming, click <strong>Set up your node &amp; NFC tags</strong> on the home screen (no need to open a chat room first) to set your own product name, tagline, and contact email. Changes apply immediately.',
-      s2_callout: '<strong>Download the encrypted owner backup</strong> from Node Admin → Owner backup. The claim token is redeemed once; the backup file is the only way back if you lose this browser.',
+      s2_li1: '<strong>Open your new <code>workers.dev</code> address.</strong> The first person to open it becomes the owner automatically — nothing to paste or confirm. Do this right after deployment, before sharing the address with anyone.',
+      s2_li2: 'On the home screen, click <strong>Set up your node &amp; NFC tags</strong> (no need to open a chat room first) to set your own product name, tagline, and contact email. Changes apply immediately.',
+      s2_li3: 'That is it — you own the node. The random address is what keeps strangers from finding it first.',
+      s2_callout: '<strong>Download the encrypted owner backup</strong> from Node Admin → Owner backup. It is the only way back if you lose this browser, so save it now.',
       s3_t: 'Create a tag and write it once',
       s3_time: '~ 2 min',
       s3_li1: 'In <strong>Node Admin → NFC tags</strong>, tap <strong>Create a tag</strong>.',
@@ -691,7 +644,10 @@
       priv_h3: 'Your data stays in your account',
       priv_p1: 'Room names and passwords live in the <code>#</code> fragment of your link, which browsers never send to a server. Messages are encrypted on the device, so your Cloudflare Worker only ever relays ciphertext.',
       priv_p2: 'This guide page never asks for your passwords, API tokens, or payment details.',
-      footer_desc: 'self-hosted encrypted chat'
+      footer_desc: 'self-hosted encrypted chat',
+      wiz_prev: 'Previous',
+      wiz_next: 'Next step',
+      wiz_done: 'Done'
     },
     zh: {
       title: '部署你的专属节点 — ' + name,
@@ -717,26 +673,21 @@
       kicker: '部署指南',
       guide_h2: '四步完成，约五分钟。',
       guide_p: '所有服务均运行在你个人的云账号与域名下，任何人（包括硬件与模板提供方）都无法看到你的房间、密码或聊天内容。',
-      s1_t: '生成认领密钥并部署节点',
+      s1_t: '部署你的节点',
       s1_time: '约 2 分钟',
-      s1_p: '先点击下方生成并复制一个一次性 <strong>CLAIM_TOKEN（认领密钥）</strong>。部署时 Cloudflare 会让你粘贴此密钥，确保只有你能认领节点。随后点击“部署”：Cloudflare 会把代码复制到你自己的 GitHub 账号，并发布到你自己的 Cloudflare 账号。',
-      tok_title: '一次性 CLAIM_TOKEN 生成器（纯浏览器本地生成，不上传）',
-      tok_gen: '换一个',
-      tok_copy: '复制密钥',
-      tok_copied: '已复制！',
-      s1_build_note: '以上两项构建与发布命令 Cloudflare 会自动填好并执行，保持默认即可，无需手动输入。',
+      s1_p: '无需输入或复制任何东西。点击“部署”后，Cloudflare 会一步步引导你，每屏只需点一下：它会把代码复制到你自己的 GitHub 账号，并发布到你自己的 Cloudflare 账号。用 Gmail 账号登录即可。',
       btn_portable: 'Windows 便携部署包',
       no_install: '免安装环境',
       portable_desc: '不想关联 GitHub？解压便携包后直接双击 <code>deploy.cmd</code>，按提示登录即可自动完成部署。',
       s1_sub_q: '第一次使用 Cloudflare 新账号？',
       s1_sub_a1: 'Cloudflare 新账号首次发布前会要求选一个免费的 <code>workers.dev</code> 二级域名。若部署因缺少子域名暂停：进入 Cloudflare 控制台 → <strong>Workers 和 Pages → 设置子域名</strong>，任选一个免费名称后回到原项目点击 <strong>重试部署</strong> 即可。',
       s1_sub_a2: '<strong>切勿</strong>再次点击“部署到 Cloudflare”按钮，否则会重复创建仓库。',
-      s2_t: '认领节点并设置你的专属名称',
+      s2_t: '打开你的节点并设置专属名称',
       s2_time: '约 1 分钟',
-      s2_li1: '<strong>网页一键部署：</strong>打开部署生成的 <code>workers.dev</code> 网址，把第 1 步复制的 <code>CLAIM_TOKEN</code> 粘贴进页面上的“认领节点”框即可。',
-      s2_li2: '<strong>Windows 便携包部署：</strong>脚本会自动生成密钥并直接为你打开认领链接。',
-      s2_li3: '认领成功后，直接在首页点击<strong>“立即配置节点与 NFC 标签”</strong>（无需先建聊天室），即可自定义产品名称、副标题和联系邮箱，实时生效。',
-      s2_callout: '<strong>请立即下载“所有者加密备份”</strong>（节点管理 → 所有者备份）。认领密钥仅能使用一次；若清理浏览器缓存或换手机，备份文件是找回管理权的唯一凭证。',
+      s2_li1: '<strong>打开部署生成的 <code>workers.dev</code> 网址。</strong>第一个打开的人会自动成为所有者——无需粘贴或确认。请在部署完成后立刻打开，别把地址先发给别人。',
+      s2_li2: '在首页点击<strong>“立即配置节点与 NFC 标签”</strong>（无需先建聊天室），即可自定义产品名称、副标题和联系邮箱，实时生效。',
+      s2_li3: '就这样，节点归你了。那个随机地址就是防止陌生人抢先找到它的保障。',
+      s2_callout: '<strong>请立即下载“所有者加密备份”</strong>（节点管理 → 所有者备份）。若清理浏览器缓存或换手机，备份文件是找回管理权的唯一凭证，请现在就保存。',
       s3_t: '创建标签链接并写入一次',
       s3_time: '约 2 分钟',
       s3_li1: '在<strong>节点管理 → NFC 标签</strong>中点击<strong>创建标签</strong>。',
@@ -761,7 +712,10 @@
       priv_h3: '数据只留在你自己的账号里',
       priv_p1: '房间名与密码保存在网址 <code>#</code> 井号后面，浏览器永远不会把它们发送给服务器。消息在手机端加密，你的 Cloudflare Worker 只中转密文。',
       priv_p2: '本引导页不会索取你的任何账号密码、API Token 或支付信息。',
-      footer_desc: '私有化端到端加密聊天'
+      footer_desc: '私有化端到端加密聊天',
+      wiz_prev: '上一步',
+      wiz_next: '下一步',
+      wiz_done: '完成'
     }
   };
 
@@ -789,28 +743,7 @@
       lb.setAttribute('aria-label', lang === 'zh' ? 'Switch to English' : '切换到中文');
     }
     updateDeployNote();
-  }
-
-  if (btnCopy && tokenInput) {
-    btnCopy.addEventListener('click', function () {
-      var val = tokenInput.value;
-      var done = function () {
-        var dict = I18N[curLang] || I18N.en;
-        btnCopy.textContent = dict.tok_copied;
-        setTimeout(function () { btnCopy.textContent = dict.tok_copy; }, 1500);
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(val).then(done).catch(function () {
-          tokenInput.select();
-          try { document.execCommand('copy'); } catch (e) {}
-          done();
-        });
-      } else {
-        tokenInput.select();
-        try { document.execCommand('copy'); } catch (e) {}
-        done();
-      }
-    });
+    if (typeof refreshWizardLabels === 'function') refreshWizardLabels();
   }
 
   var langBtn = document.getElementById('langSwitch');
@@ -869,6 +802,50 @@
       el.style.pointerEvents = 'none';
     }
   });
+
+  // ---- One-step-at-a-time wizard -------------------------------------------
+  var stepsEl = document.getElementById('guide');
+  var steps = stepsEl ? Array.prototype.slice.call(stepsEl.querySelectorAll('.step')) : [];
+  var wizPrev = document.getElementById('wizardPrev');
+  var wizNext = document.getElementById('wizardNext');
+  var wizCount = document.getElementById('wizardCount');
+  var wizDots = stepsEl ? Array.prototype.slice.call(stepsEl.querySelectorAll('.wizard-dot')) : [];
+  var wizIndex = 0;
+
+  function refreshWizardLabels() {
+    if (!wizNext) return;
+    var dict = I18N[curLang] || I18N.en;
+    wizNext.textContent = wizIndex === steps.length - 1 ? dict.wiz_done : dict.wiz_next;
+    wizPrev.textContent = dict.wiz_prev;
+  }
+
+  function showStep(i) {
+    if (!steps.length) return;
+    wizIndex = Math.max(0, Math.min(steps.length - 1, i));
+    steps.forEach(function (el, n) { el.classList.toggle('wizard-current', n === wizIndex); });
+    wizDots.forEach(function (d, n) { d.classList.toggle('on', n === wizIndex); });
+    if (wizCount) wizCount.textContent = (wizIndex + 1) + ' / ' + steps.length;
+    if (wizPrev) wizPrev.disabled = wizIndex === 0;
+    refreshWizardLabels();
+    if (stepsEl && stepsEl.classList.contains('wizard-on')) {
+      var top = stepsEl.querySelector('.wizard-nav');
+      if (top && typeof top.scrollIntoView === 'function') top.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  if (stepsEl && steps.length > 1 && wizPrev && wizNext) {
+    stepsEl.classList.add('wizard-on');
+    wizPrev.addEventListener('click', function () { showStep(wizIndex - 1); });
+    wizNext.addEventListener('click', function () {
+      if (wizIndex === steps.length - 1) {
+        var guide = document.getElementById('guide');
+        if (guide && typeof guide.scrollIntoView === 'function') guide.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      showStep(wizIndex + 1);
+    });
+    showStep(0);
+  }
 
   applyLang(curLang);
 })();

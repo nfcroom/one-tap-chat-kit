@@ -1,5 +1,32 @@
 # Changelog
 
+## 4.3.16 (zero-input setup: no commands, no token, just Next)
+
+A buyer-facing setup change only. Nothing about rooms, tags, NFC data, the
+Worker name, Durable Object migrations or the crypto protocol changed. A
+`CLAIM_TOKEN` is still honoured, so existing nodes and operators who want a
+named claimant are unaffected.
+
+- **No values to type during deployment.** The Deploy-to-Cloudflare wizard no
+  longer asks for a `CLAIM_TOKEN`; the binding is removed from `package.json`
+  and `.dev.vars.example` is now information only. The first person to open a
+  freshly deployed node becomes its owner automatically, once and for all.
+- **Automatic one-shot claim.** With no token configured the node mints a
+  random owner secret on first join or on `POST /api/claim` with an empty body.
+  The claim is serialized and one-shot: after it succeeds every later caller is
+  refused with `already_claimed`. The random workers.dev address is the guard
+  during the first-open window.
+- **Setup page is a click-through wizard.** One step per screen with Next / Back
+  and a progress indicator. The token generator, the token paste box and the
+  `npm run build` / `npx wrangler deploy` command blocks are gone. Both setup
+  languages updated together, and step 1 no longer says "generate a claim key".
+- **The Windows portable deployer is zero-input too.** `deploy.cmd` no longer
+  generates or passes `CLAIM_TOKEN`, no longer writes `claim-token.txt` or
+  `claim-link.txt`, and opens the node address at the end so the first open
+  claims it automatically. The README, manual, troubleshooting and recovery
+  notes now describe the same flow; `CLAIM_TOKEN` remains as an optional
+  named-person path and for taking back an existing node.
+
 ## 4.3.15 (publisher-neutral tree, two wording fixes)
 
 - **No personal or old-brand strings left in the shipped tree.** The deploy

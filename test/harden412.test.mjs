@@ -80,13 +80,19 @@ t('wrangler --var uses NAME:value (NAME=value would create a variable literally 
 		const txt = read(f);
 		assert.ok(!/--var\s+"[A-Z_]+=/.test(txt), f + ' uses --var "NAME=value"');
 	}
-	assert.match(read('deploy.cmd'), /--var "CLAIM_TOKEN:!CLAIM_TOKEN!"/);
-	assert.match(read('MANUAL-EN.md'), /--var "CLAIM_TOKEN:\$CLAIM_TOKEN"/);
+	// The optional named-person path, when shown, must use the colon form.
+	assert.ok(!/--var\s+"CLAIM_TOKEN=/.test(read('MANUAL-EN.md')));
 });
-t('every hand-deploy command in the manual passes a claim token', () => {
-	const m = read('MANUAL-EN.md');
-	for (const line of m.split('\n').filter((l) => /wrangler deploy/.test(l) && /^(npm|npx|CLAIM)/.test(l)))
-		assert.match(line, /CLAIM_TOKEN/, line);
+t('default deploy paths need no claim token; the optional token stays documented', () => {
+	// The zero-input deployer publishes without passing any variable.
+	const cmd = read('deploy.cmd');
+	assert.match(cmd, /wrangler deploy --keep-vars/);
+	assert.ok(!/--var\s+"CLAIM_TOKEN/.test(cmd), 'deploy.cmd must not pass a claim token');
+	assert.ok(!/CLAIM_FILE|claim-token\.txt|claim-link\.txt/.test(cmd), 'deploy.cmd must not write token files');
+	// The plain hand-deploy command in the manual needs no token either.
+	assert.match(read('MANUAL-EN.md'), /npm install && npm run build && npx wrangler deploy/);
+	// The optional named-person path is still documented, with the colon form.
+	assert.match(read('MANUAL-EN.md'), /--var "CLAIM_TOKEN:\$CLAIM_TOKEN"/);
 });
 t('docs describe reports and the fork path consistently', () => {
 	const m = read('MANUAL-EN.md');

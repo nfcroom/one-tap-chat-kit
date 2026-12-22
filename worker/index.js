@@ -698,13 +698,19 @@ export class ChatRoom {
 
 	// Redeem the deploy-time token for a brand new owner secret. Keeping the
 	// token as the owner secret made it a permanent bearer credential; here it
-	// is only ever compared with a hash and then discarded.
-	// A spent token stays spent even if RESET_OWNER clears the node: to take a
-	// node back the operator must set BOTH a new CLAIM_TOKEN and RESET_OWNER.
+	// is only ever compared with a hash and then discarded. With no token set,
+	// claimMode() is 'auto' and the first caller claims the node without one.
+	// A spent token stays spent even if RESET_OWNER clears the node; to take a
+	// node back, change RESET_OWNER (a new CLAIM_TOKEN is optional).
 	claimMode() {
 		const tok = String((this.env && this.env.CLAIM_TOKEN) || '').trim();
 		if (tok) return isStrongClaimToken(tok) ? 'token' : 'weak';
-		return String((this.env && this.env.ALLOW_UNCLAIMED) || '') === '1' ? 'open' : 'none';
+		// Zero-input default: the first visitor to open a freshly deployed node
+		// becomes its owner automatically. A CLAIM_TOKEN is now optional — set
+		// one only if you want to hand ownership to a specific person. The
+		// random workers.dev address is the guard, and the claim is one-shot:
+		// once ownerHash is set nobody else can take the node over.
+		return 'auto';
 	}
 
 	async claimThrottled(ip) {
@@ -726,9 +732,27 @@ export class ChatRoom {
 		}
 	}
 
+	// Zero-input claim: no token is configured, so the first caller to open the
+	// fresh node becomes its owner. One-shot and serialized under nodeLock —
+	// after the first success every later call sees ownerHash and is refused.
+	async handleAutoClaim(ip) {
+		if (await this.claimThrottled(ip)) return json({ ok: false, error: 'too_many_attempts' }, 429);
+		this.nodeLock = (this.nodeLock || Promise.resolve()).catch(() => null).then(async () => {
+			const node = await this.loadNode();
+			if (node.ownerHash) return json({ ok: false, error: 'already_claimed' }, 409);
+			const ownerSecret = randomId(24);
+			node.ownerHash = sha256Hex(ownerSecret);
+			node.claimMode = 'auto';
+			await this.state.storage.put('node', node);
+			await this.claimFailed(ip);
+			return json({ ok: true, ownerSecret });
+		});
+		return this.nodeLock;
+	}
+
 	async handleClaim(token, ip) {
 		const claimToken = String((this.env && this.env.CLAIM_TOKEN) || '').trim();
-		if (!claimToken) return json({ ok: false, error: 'claim_token_required' }, 403);
+		if (!claimToken) return this.handleAutoClaim(ip);
 		if (!isStrongClaimToken(claimToken)) return json({ ok: false, error: 'claim_token_weak' }, 403);
 		const supplied = String(token || '').trim();
 		const tokenOk = !!supplied && safeEqual(sha256Hex(claimToken) || '', sha256Hex(supplied) || '');
@@ -771,13 +795,11 @@ export class ChatRoom {
 		return node;
 	}
 
-	// Claiming a fresh node used to be "whoever shows up first". That left a
-	// window between deploy and the buyer's first room where a stranger could
-	// take the node. Now a claim needs either:
-	//   - CLAIM_TOKEN, a one-time token the deploy script generates and prints, or
-	//   - nothing, but only if the operator explicitly opted out by setting
-	//     ALLOW_UNCLAIMED=1 (kept for existing nodes so upgrades do not lock
-	//     anyone out).
+	// Claiming a fresh node: by default the first visitor becomes the owner (a
+	// zero-input claim). The random workers.dev address is the guard during that
+	// first-open window, and the claim is one-shot. A CLAIM_TOKEN is optional:
+	// set it only to hand ownership to a specific person instead of the first
+	// visitor (kept for existing nodes and operators who want a named claimant).
 	async resolveOwner(secretHash) {
 		this.nodeLock = (this.nodeLock || Promise.resolve()).catch(() => null).then(async () => {
 			const node = await this.loadNode();
@@ -808,15 +830,16 @@ export class ChatRoom {
 				issuedOwnerSecret = randomId(24);
 				node.ownerHash = sha256Hex(issuedOwnerSecret);
 				node.claimMode = 'exchanged';
-			} else if (String((this.env && this.env.ALLOW_UNCLAIMED) || '') !== '1') {
-				// No token configured and no explicit opt-out: refuse to hand the
-				// node to whoever arrived first.
-				return { isOwner: false, claimed: false, reason: 'claim_token_required' };
 			} else {
-				// Legacy opt-in path: keep the old behaviour for nodes upgraded
-				// from builds that had no exchange step.
+				// Zero-input default. The first visitor to join holds a random
+				// owner secret generated in their own browser; adopt it as the
+				// node owner. This is one-shot: once ownerHash is set the branch
+				// above returns isOwner for the real owner and false for every
+				// later stranger, so nobody can take over after the claim.
+				// The random workers.dev address is what keeps strangers from
+				// finding the node during that first window.
 				node.ownerHash = secretHash;
-				node.claimMode = 'legacy';
+				node.claimMode = 'auto';
 			}
 
 			await this.state.storage.put('node', node);

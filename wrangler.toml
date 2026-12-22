@@ -30,23 +30,20 @@ new_sqlite_classes = ["ChatRoom"]
 # Add these in the Cloudflare dashboard (Workers -> your worker -> Settings ->
 # Variables), not in this file, so they stay out of your repo:
 #
-#   CLAIM_TOKEN         One-time token that claims a freshly deployed node.
-#                       deploy.cmd generates one and prints a claim link. The
-#                       Deploy-to-Cloudflare button offers it as a form field.
-#                       Redeeming it returns a fresh random owner secret; the
-#                       token is never stored and cannot be used again. If you
-#                       deploy by hand, set this yourself and open
-#                       https://<your-node>/#claim=<token> once.
+#   CLAIM_TOKEN         Optional. Set it only to hand ownership to one named
+#                       person instead of the first visitor. Redeeming it once
+#                       returns a fresh random owner secret; the token is never
+#                       stored and cannot be used again. Leave it unset and the
+#                       first person to open a new node becomes its owner
+#                       automatically (zero input). Most buyers never set it.
 #
 #   MAX_CONN_PER_IP     Optional. Simultaneous connections allowed from one network
 #                       address (default 60, allowed range 10-250). Raise it for a
 #                       venue where many phones share one Wi-Fi address.
 #
-#   ALLOW_UNCLAIMED     Set to "1" to fall back to the old "first visitor
-#                       becomes owner" behaviour. Only do this on a node nobody
-#                       else can reach — otherwise a stranger can take it over.
-#                       With neither CLAIM_TOKEN nor ALLOW_UNCLAIMED set, the
-#                       node refuses to be claimed at all.
+#   ALLOW_UNCLAIMED     Legacy opt-in kept for nodes upgraded from old builds.
+#                       New nodes already let the first visitor become owner
+#                       without any setting, so this is no longer needed.
 #
 #   ALLOWED_ROOMS       Plaintext room names, comma separated. When set, every
 #                       other room is refused. Example: my520,work_tmp
@@ -63,7 +60,7 @@ new_sqlite_classes = ["ChatRoom"]
 #
 #   MODE                Leave unset. "chat" is the default; "drop" is reserved.
 #
-#   RESET_OWNER         Change this value, together with a NEW CLAIM_TOKEN, to
-#                       take the node back if you lose your owner access and
-#                       have no Owner backup. A used claim token never works
-#                       again, so both values must change.
+#   RESET_OWNER         Change this value to take the node back if you lose
+#                       your owner access and have no Owner backup. The node
+#                       becomes unclaimed again and the next open claims it.
+#                       Setting a CLAIM_TOKEN as well is optional.

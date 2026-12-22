@@ -16,7 +16,7 @@ window.SITE_CONFIG = {
   // Where you host your copy of the Windows portable deployer. Leave empty to
   // hide the button. The asset name carries the version, so this points at one
   // exact release asset (a versioned name cannot use /latest/download/).
-  portableUrl: 'https://github.com/nfcroom/one-tap-chat-kit/releases/download/v4.3.15/nfc-tap-chat-v4.3.15.zip',
+  portableUrl: 'https://github.com/nfcroom/one-tap-chat-kit/releases/download/v4.3.16/nfc-tap-chat-v4.3.16.zip',
 
   // An address people can use to reach you about this node. Leave empty to
   // hide it.

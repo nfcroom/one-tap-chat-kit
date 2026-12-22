@@ -1,6 +1,6 @@
 {
   "name": "nfc-tap-chat",
-  "version": "4.3.15",
+  "version": "4.3.16",
   "description": "White-label NFC one-tap end-to-end encrypted chat. Deploy to your own Cloudflare account under your own brand.",
   "main": "worker/index.js",
   "scripts": {
@@ -15,12 +15,7 @@
     "products": [
       "Workers",
       "Durable Objects"
-    ],
-    "bindings": {
-      "CLAIM_TOKEN": {
-        "description": "A one-time setup key used once to claim your node (at least 20 random letters and digits; the setup page can generate one for you). It stops working after you claim the node. After claiming, download your encrypted Owner backup in Settings: that is your recovery."
-      }
-    }
+    ]
   },
   "keywords": [],
   "author": "",
