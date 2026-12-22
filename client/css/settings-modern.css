@@ -1,0 +1,195 @@
+/* Settings drawer + dialogs: inset-grouped cards, hairline rows, compact alerts.
+   Loaded after modern.css. Selectors are prefixed so they also beat the rules
+   injected at runtime by util.nfc.js. */
+
+.settings-sidebar {
+	--sg-bg: var(--sys-grouped);
+	--sg-card: var(--sys-card);
+	--sg-line: var(--sys-line);
+	--sg-text: var(--sys-text);
+	--sg-sub: var(--sys-sub);
+	--sg-accent: var(--color-accent);
+	--sg-danger: var(--sys-danger);
+	background: var(--sg-bg);
+	color: var(--sg-text);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+@media (min-width: 769px) {
+	.settings-sidebar { width: 380px; max-width: 92vw; box-shadow: -12px 0 40px rgba(0, 0, 0, .14); }
+}
+@media (max-width: 768px) {
+	.settings-sidebar { width: 100%; max-width: 100%; }
+}
+
+.settings-sidebar .settings-header {
+	position: sticky; top: 0; z-index: 2;
+	display: flex; align-items: center; justify-content: space-between;
+	padding: 16px 20px 12px;
+	background: var(--sys-bar-grouped);
+	-webkit-backdrop-filter: saturate(180%) blur(18px);
+	backdrop-filter: saturate(180%) blur(18px);
+	border-bottom: 1px solid var(--sg-line);
+}
+.settings-sidebar .settings-title {
+	margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.02em; color: var(--sg-text);
+}
+.settings-sidebar #settings-content,
+.settings-sidebar .settings-content { padding: 8px 16px 40px; }
+
+/* Group card */
+.settings-sidebar .settings-section {
+	margin: 22px 0 0; padding: 0;
+	background: var(--sg-card); border-radius: 14px;
+	box-shadow: 0 0 0 1px var(--sys-line);
+	overflow: hidden;
+}
+.settings-sidebar .settings-section-title {
+	margin: 0; padding: 14px 16px 6px;
+	font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+	color: var(--sg-sub); background: transparent; border: 0;
+}
+.settings-sidebar .settings-section > .settings-item-desc {
+	padding: 0 16px 10px; margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--sg-sub);
+}
+
+/* Rows: label above its control (the layout the forms are built for);
+   switches keep label left, switch right on one line. */
+.settings-sidebar .settings-item {
+	display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+	margin: 0; padding: 12px 16px; min-height: 48px; box-sizing: border-box;
+	background: transparent; border: 0; border-top: 1px solid var(--sg-line); border-radius: 0;
+}
+.settings-sidebar .settings-item:has(.switch) { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; }
+.settings-sidebar .settings-item.avatar-self-item { flex-direction: row; align-items: center; gap: 12px; }
+.settings-sidebar .settings-section-title + .settings-item,
+.settings-sidebar .settings-section > .settings-item:first-child { border-top: 0; }
+.settings-sidebar .settings-item-label { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 500; color: var(--sg-text); }
+.settings-sidebar .settings-item-desc,
+.settings-sidebar .settings-item-description {
+	margin-top: 3px; font-size: 12.5px; line-height: 1.45; font-weight: 400; color: var(--sg-sub);
+}
+
+/* Inputs & selects */
+.settings-sidebar input[type="text"], .settings-sidebar input[type="password"],
+.settings-sidebar input[type="number"], .settings-sidebar input[type="time"],
+.settings-sidebar input[type="url"], .settings-sidebar input[type="email"],
+.settings-sidebar textarea, .settings-sidebar select {
+	box-sizing: border-box; padding: 9px 12px; font: inherit; font-size: 14px; color: var(--sg-text);
+	background: var(--sys-field-grouped); border: 1px solid transparent; border-radius: 10px; outline: 0;
+	transition: border-color .15s, background-color .15s, box-shadow .15s;
+}
+.settings-sidebar input:focus, .settings-sidebar textarea:focus, .settings-sidebar select:focus {
+	background: var(--sys-field-focus); border-color: var(--sg-accent); box-shadow: 0 0 0 3px var(--sys-ring);
+}
+
+/* Admin forms: label above a full-width field */
+.settings-sidebar .admin-form-row {
+	display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 10px 16px;
+	border-top: 1px solid var(--sg-line);
+}
+.settings-sidebar .admin-form-row > label,
+.settings-sidebar .admin-form-row > .admin-form-label { padding: 0; font-size: 12.5px; font-weight: 600; color: var(--sg-sub); }
+.settings-sidebar .admin-form-row input, .settings-sidebar .admin-form-row textarea, .settings-sidebar .admin-form-row select {
+	width: 100%; padding: 9px 12px; border: 1px solid transparent; border-radius: 10px; font-size: 14px; background: var(--sys-field-grouped); color: var(--sg-text);
+}
+.settings-sidebar .admin-form-row input:focus, .settings-sidebar .admin-form-row textarea:focus { background: var(--sys-field-focus); border-color: var(--sg-accent); }
+
+/* Buttons: one family */
+.settings-sidebar .nfc-copy-btn, .settings-sidebar .bottle-btn {
+	display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+	padding: 8px 14px; min-height: 34px; border: 0; border-radius: 10px;
+	font: inherit; font-size: 13.5px; font-weight: 600; letter-spacing: -.005em; cursor: pointer;
+	background: var(--sys-tint); color: var(--sg-accent);
+	transition: background-color .15s, transform .12s, opacity .15s;
+}
+.settings-sidebar .nfc-copy-btn:hover, .settings-sidebar .bottle-btn:hover { background: var(--sys-tint-hover); opacity: 1; }
+.settings-sidebar .nfc-copy-btn:active, .settings-sidebar .bottle-btn:active { transform: scale(.97); }
+.settings-sidebar .nfc-copy-btn:disabled { opacity: .45; cursor: default; }
+.settings-sidebar .nfc-copy-btn.is-primary { background: var(--sg-accent); color: var(--color-on-accent); }
+.settings-sidebar .nfc-copy-btn.is-primary:hover { background: var(--color-accent-hover); }
+.settings-sidebar .nfc-copy-btn.is-danger, .settings-sidebar .nfc-copy-btn[data-tone="danger"] { background: var(--sys-danger-tint); color: var(--sg-danger); }
+.settings-sidebar .nfc-copy-btn.is-danger:hover, .settings-sidebar .nfc-copy-btn[data-tone="danger"]:hover { background: color-mix(in srgb, var(--sys-danger) 22%, transparent); }
+.settings-sidebar .nfc-copy-btn.is-muted { background: var(--sys-hover); color: var(--sg-text); }
+.settings-sidebar .nfc-row { padding: 0 16px 14px; margin-top: 8px; }
+.settings-sidebar .nfc-preview { margin: 8px 16px 0; background: var(--sys-field-grouped); color: var(--sg-text); border-radius: 10px; }
+.settings-sidebar .nfc-qr { margin: 10px 16px 14px; border: 1px solid var(--sg-line); background: #fff; padding: 6px; border-radius: 8px; }
+
+/* Switch */
+.settings-sidebar .switch { flex: none; }
+
+/* Language / theme controls */
+.settings-sidebar .language-select { background-color: var(--sys-field-grouped); color: var(--sg-text); border-radius: 10px; }
+.settings-sidebar .theme-item { border-radius: 12px; }
+
+/* ---------------- Dialogs: compact alert sheet ---------------- */
+.app-dialog-overlay { background: var(--sys-overlay); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+.app-dialog-overlay .app-dialog {
+	width: min(300px, 100%); padding: 0; overflow: hidden; text-align: center;
+	background: var(--sys-sheet); color: var(--sys-text);
+	-webkit-backdrop-filter: saturate(180%) blur(28px); backdrop-filter: saturate(180%) blur(28px);
+	border: 0; border-radius: 16px;
+	box-shadow: 0 24px 60px rgba(0, 0, 0, .28), 0 0 0 .5px rgba(0, 0, 0, .12);
+}
+.app-dialog-overlay .app-dialog-icon { display: none; }
+.app-dialog-overlay .app-dialog h3 { margin: 0; padding: 20px 20px 4px; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+.app-dialog-overlay .app-dialog-message { padding: 4px 20px 20px; font-size: 13px; line-height: 1.5; text-align: center; }
+.app-dialog-overlay .app-dialog-actions {
+	display: flex; flex-direction: row; gap: 0; margin: 0; border-top: .5px solid var(--sys-hairline);
+}
+.app-dialog-overlay .app-dialog-btn {
+	flex: 1 1 0; min-width: 0; padding: 13px 8px; border: 0; border-radius: 0; background: transparent;
+	font-size: 15px; font-weight: 400; color: var(--color-accent); outline: 0;
+}
+.app-dialog-overlay .app-dialog-btn + .app-dialog-btn { border-left: .5px solid var(--sys-hairline); }
+.app-dialog-overlay .app-dialog-btn:hover { background: var(--sys-hover); }
+.app-dialog-overlay .app-dialog-btn-primary { font-weight: 600; color: var(--color-accent); background: transparent; }
+.app-dialog-overlay .app-dialog-btn-primary:hover { background: var(--sys-hover); }
+.app-dialog-overlay .app-dialog-btn-secondary { color: var(--sys-text); background: transparent; border: 0; }
+.app-dialog-overlay .app-dialog-btn-primary.is-danger { color: var(--sys-danger); background: transparent; }
+
+/* ---------------- Claim modal (reuses the dialog sheet; content is left-aligned) ---------------- */
+#claim-panel.app-dialog-overlay .app-dialog { width: min(420px, calc(100vw - 32px)); text-align: left; padding: 20px; background: var(--sys-sheet); color: var(--sys-text); }
+#claim-panel .app-dialog h2 { color: var(--sys-text); }
+#claim-panel .app-dialog-message { padding: 0; text-align: left; color: var(--sys-sub); }
+#claim-panel .claim-token-input {
+	box-sizing: border-box; width: 100%; padding: 11px 12px; margin: 10px 0; font: inherit; font-size: 14px;
+	color: var(--sys-text); background: var(--sys-field-grouped); border: 1px solid transparent; border-radius: 10px; outline: 0;
+}
+#claim-panel .claim-token-input:focus { background: var(--sys-field-focus); border-color: var(--color-accent); box-shadow: 0 0 0 3px var(--sys-ring); }
+#claim-panel .app-dialog > .app-dialog-btn {
+	display: block; width: 100%; padding: 11px 14px; border-radius: 10px;
+	background: var(--color-accent); color: var(--color-on-accent); font-weight: 600; font-size: 15px;
+}
+#claim-panel .app-dialog > .app-dialog-btn:hover { background: var(--color-accent-hover); }
+/* Post-claim hint card shown above the login form */
+.login-container #claim-panel.app-dialog { background: var(--sys-card); color: var(--sys-text); border-radius: 16px; box-shadow: var(--shadow-card); border: 0; }
+
+.settings-sidebar .settings-inline { display: flex; gap: 8px; align-items: center; flex: none; }
+.settings-sidebar .settings-inline input[type="number"] { width: 84px; }
+.settings-sidebar .settings-check { display: flex; gap: 8px; align-items: center; padding: 0 16px; }
+.settings-sidebar .settings-section .settings-item-desc.settings-check { padding: 6px 16px; }
+.settings-sidebar .settings-item-avatar { margin-top: 0; }
+
+
+.settings-sidebar .settings-item.admin-tag-row { display: block; }
+.settings-sidebar .admin-tag-row input[type="number"], .settings-sidebar .admin-tag-row input[type="time"], .settings-sidebar .admin-tag-row input[type="text"] { padding: 6px 10px; font-size: 13px; }
+
+/* Anything placed straight inside a card gets the same gutter as rows. */
+.settings-sidebar .settings-section > *:not(.settings-item):not(.settings-section-title):not(.admin-form-row):not(.nfc-qr):not(.nfc-preview):not(.nfc-row) {
+	box-sizing: border-box; padding-left: 16px; padding-right: 16px;
+}
+.settings-sidebar .settings-section > button { display: flex; width: calc(100% - 32px); margin: 6px 16px 14px; padding-left: 14px; padding-right: 14px; }
+.settings-sidebar .settings-section > input, .settings-sidebar .settings-section > textarea, .settings-sidebar .settings-section > select { width: calc(100% - 32px); margin: 4px 16px 10px; }
+.settings-sidebar .settings-section > *:last-child { margin-bottom: 0; }
+.settings-sidebar .settings-section { padding-bottom: 14px; }
+.settings-sidebar .settings-section > div:not([class]) { padding-top: 6px; }
+.app-dialog-overlay .app-dialog-btn:focus-visible { background: var(--sys-tint); }
+
+/* Report form: the optional exact-text block follows the same label rhythm as "Reason". */
+#settings-report-plain-wrap { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+#settings-report-plain-wrap[hidden] { display: none; }
+#settings-report-plain-wrap .admin-form-label { padding: 0; font-size: 12.5px; font-weight: 600; color: var(--sg-sub); }
+#settings-report-plain-wrap .settings-check { display: flex; align-items: flex-start; gap: 10px; margin: 0; line-height: 1.35; }
+#settings-report-plain-wrap .settings-check input { margin-top: 2px; flex: 0 0 auto; }

@@ -1,0 +1,69 @@
+name = "nfc-tap-chat"
+main = "worker/index.js"
+compatibility_date = "2024-09-23"
+compatibility_flags = ["nodejs_compat"]
+
+# Keep any variables the owner adds later in the Cloudflare dashboard. This is
+# what lets the default "npx wrangler deploy" command work on redeploys, so
+# buyers never have to change the Deploy command.
+keep_vars = true
+
+# Static assets (the built web app in ./dist)
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"
+run_worker_first = true
+binding = "ASSETS"
+
+# One Durable Object class holds each room in memory. It is created
+# automatically on the first deploy; nothing to set up by hand.
+[durable_objects]
+bindings = [
+  { name = "CHAT_ROOM", class_name = "ChatRoom" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ChatRoom"]
+
+# ---- Optional settings (none are required) ----------------------------------
+# Add these in the Cloudflare dashboard (Workers -> your worker -> Settings ->
+# Variables), not in this file, so they stay out of your repo:
+#
+#   CLAIM_TOKEN         One-time token that claims a freshly deployed node.
+#                       deploy.cmd generates one and prints a claim link. The
+#                       Deploy-to-Cloudflare button offers it as a form field.
+#                       Redeeming it returns a fresh random owner secret; the
+#                       token is never stored and cannot be used again. If you
+#                       deploy by hand, set this yourself and open
+#                       https://<your-node>/#claim=<token> once.
+#
+#   MAX_CONN_PER_IP     Optional. Simultaneous connections allowed from one network
+#                       address (default 60, allowed range 10-250). Raise it for a
+#                       venue where many phones share one Wi-Fi address.
+#
+#   ALLOW_UNCLAIMED     Set to "1" to fall back to the old "first visitor
+#                       becomes owner" behaviour. Only do this on a node nobody
+#                       else can reach — otherwise a stranger can take it over.
+#                       With neither CLAIM_TOKEN nor ALLOW_UNCLAIMED set, the
+#                       node refuses to be claimed at all.
+#
+#   ALLOWED_ROOMS       Plaintext room names, comma separated. When set, every
+#                       other room is refused. Example: my520,work_tmp
+#                       Tag-derived rooms are checked against the tag registry
+#                       instead, so they are not affected by this list.
+#
+#   NOTIFY_WEBHOOK_URL  A POST is sent when someone joins a room, at most once
+#                       per room every 10 minutes. Only the room hash prefix is
+#                       included — never the password or any message.
+#
+#   REPORT_WEBHOOK_URL  A POST is sent when a visitor reports a room. The body
+#                       contains the room hash, a coarse IP hash and a
+#                       timestamp — never message content.
+#
+#   MODE                Leave unset. "chat" is the default; "drop" is reserved.
+#
+#   RESET_OWNER         Change this value, together with a NEW CLAIM_TOKEN, to
+#                       take the node back if you lose your owner access and
+#                       have no Owner backup. A used claim token never works
+#                       again, so both values must change.

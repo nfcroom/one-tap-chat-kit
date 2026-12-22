@@ -1,0 +1,5 @@
+# Copy this file to .dev.vars for local development. The Deploy to Cloudflare
+# button also offers this value as a field during deployment.
+# Generate a unique value, e.g. `openssl rand -hex 32`, and keep a copy.
+# It is redeemed once and then replaced by a random owner key.
+CLAIM_TOKEN=

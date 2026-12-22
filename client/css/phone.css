@@ -1,0 +1,312 @@
+/* ============================================================
+   Mobile layout (max-width: 768px)
+   Layout preserved; colors reference design tokens.
+   ============================================================ */
+
+@media (max-width: 768px) {
+
+	html,
+	body {
+		width: 100vw;
+		min-width: 0;
+		min-height: 0;
+		max-width: 100vw;
+		max-height: 100dvh;
+		height: 100dvh;
+		overflow: hidden;
+		margin: 0;
+		padding: 0;
+		overscroll-behavior: none;
+	}
+
+	/* Allow pinch-to-zoom for accessibility; only scrollable panes opt into
+	   vertical panning. The old universal pan-y disabled zoom everywhere. */
+	.chat-area, .rooms, .settings-content, .members, .help-content {
+		touch-action: pan-y;
+	}
+
+	/* NOTE: the login-page class stays on <body> after joining, so it must
+	   never carry padding (it used to clip the chat 16px off-screen). */
+	.login-page {
+		padding: 0;
+	}
+
+	.flip-card {
+		width: 100%;
+		max-width: 400px;
+	}
+
+	.login-container {
+		width: calc(100vw - 32px);
+		max-width: 400px;
+	}
+
+	.flip-card-front,
+	.flip-card-back {
+		padding: 28px 24px 24px;
+	}
+
+	.container {
+		width: 100vw;
+		height: 100dvh;
+		min-width: 0;
+		min-height: 0;
+		max-width: 100vw;
+		max-height: 100dvh;
+		overflow: hidden;
+		position: relative;
+	}
+
+	/* Sidebar becomes a slide-over */
+	.sidebar {
+		position: fixed;
+		top: 0;
+		left: 0;
+		bottom: 0;
+		height: 100dvh;
+		width: 60vw;
+		max-width: 320px;
+		z-index: 1000;
+		background: rgba(255, 255, 255, 0.94);
+		-webkit-backdrop-filter: saturate(180%) blur(24px);
+		backdrop-filter: saturate(180%) blur(24px);
+		box-shadow: 2px 0 16px rgba(0, 0, 0, 0.12);
+		transform: translateX(-100%);
+		transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+	}
+
+	.sidebar.mobile-open {
+		transform: translateX(0);
+	}
+
+	/* Settings sidebar overlays the slide-over */
+	.settings-sidebar {
+		position: fixed;
+		width: 86vw;
+		max-width: 360px;
+		background: rgba(255, 255, 255, 0.97);
+		-webkit-backdrop-filter: saturate(180%) blur(24px);
+		backdrop-filter: saturate(180%) blur(24px);
+		z-index: 1001;
+	}
+
+	.settings-sidebar.mobile-open {
+		transform: translateX(0);
+	}
+
+	/* Rightbar becomes a slide-over from the right */
+	.rightbar {
+		position: fixed;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		height: 100dvh;
+		width: 60vw;
+		max-width: 70vw;
+		z-index: 1000;
+		background: rgba(255, 255, 255, 0.94);
+		-webkit-backdrop-filter: saturate(180%) blur(24px);
+		backdrop-filter: saturate(180%) blur(24px);
+		box-shadow: -2px 0 16px rgba(0, 0, 0, 0.12);
+		transform: translateX(100%);
+		transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+	}
+
+	.rightbar.mobile-open {
+		transform: translateX(0);
+	}
+
+	/* Masks */
+	.mobile-sidebar-mask,
+	.mobile-rightbar-mask {
+		display: none;
+		position: fixed;
+		inset: 0;
+		background: rgba(0, 0, 0, 0.28);
+		z-index: 999;
+	}
+
+	.mobile-sidebar-mask.active,
+	.mobile-rightbar-mask.active {
+		display: block;
+	}
+
+	/* Main column fills the viewport */
+	.main {
+		width: 100vw;
+		height: 100dvh;
+		min-width: 0;
+		min-height: 0;
+		max-width: 100vw;
+		max-height: 100dvh;
+		overflow: hidden;
+		flex: 1 1 100%;
+	}
+
+	.main-header {
+		padding: 10px 14px;
+		background: rgba(255, 255, 255, 0.84);
+		-webkit-backdrop-filter: saturate(180%) blur(20px);
+		backdrop-filter: saturate(180%) blur(20px);
+	}
+
+	/* Header buttons injected by JS */
+	.mobile-menu-btn,
+	.mobile-info-btn {
+		background: var(--color-fill);
+		border: none;
+		align-items: center;
+		width: 42px;
+		height: 42px;
+		z-index: 1100;
+		cursor: pointer;
+		border-radius: 50%;
+		color: var(--color-label);
+		transition: background-color 0.2s ease, transform 0.2s ease;
+	}
+
+	.mobile-menu-btn:active,
+	.mobile-info-btn:active {
+		background: rgba(120, 120, 128, 0.22);
+		transform: scale(0.93);
+	}
+
+	.main-header .group-title {
+		font-size: 15px;
+		flex: 1;
+		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.main-header-members {
+		display: none;
+	}
+
+	/* Chat area: bottom padding clears the fixed input bar */
+	.chat-area {
+		width: 100vw;
+		max-width: 100vw;
+		flex: 1 1 auto;
+		padding: 16px 8px 88px;
+	}
+
+	.bubble {
+		max-width: 85%;
+		font-size: 15px;
+		padding: 8px 12px 18px;
+	}
+
+	.bubble.me:has(.file-message),
+	.bubble.other:has(.file-message),
+	.bubble.me.file-bubble,
+	.bubble.other.file-bubble {
+		padding: 10px 12px;
+	}
+
+	/* Input area pinned to the bottom */
+	.chat-input-area {
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		width: 100vw;
+		max-width: 100vw;
+		z-index: 90;
+		padding: 5px 15px calc(10px + env(safe-area-inset-bottom)) 10px;
+	}
+
+	.chat-input-wrapper {
+		width: 100%;
+		min-height: 40px;
+	}
+
+	.new-message-wrapper {
+		padding: 0.45rem 0.7rem;
+	}
+
+	.input-message-container {
+		margin-right: 10px;
+	}
+
+	.input-message-input {
+		font-size: 15px;
+		line-height: 32px;
+		min-height: 32px;
+	}
+
+	.input-field-placeholder {
+		font-size: 15px;
+		line-height: 32px;
+	}
+
+	.send-message-btn {
+		width: 32px;
+		height: 32px;
+		min-width: 32px;
+		margin-bottom: 4px;
+	}
+
+	/* More menu */
+	.more-menu {
+		right: 4px;
+		top: 40px;
+		min-width: 150px;
+	}
+
+	/* Login modal */
+	.login-modal-card {
+		width: 100%;
+		padding: 26px 22px 22px;
+	}
+
+	/* File upload modal */
+	.file-upload-container {
+		width: 94%;
+		max-height: 88vh;
+	}
+
+	.file-upload-content {
+		padding: 16px;
+	}
+
+	.file-drop-zone {
+		padding: 28px 16px;
+		min-height: 150px;
+	}
+
+	.file-item {
+		padding: 10px;
+	}
+
+	/* Theme picker touch behavior */
+	.theme-selector {
+		gap: 8px;
+		-webkit-overflow-scrolling: touch;
+	}
+
+	.theme-item {
+		width: 70px;
+		height: 70px;
+		-webkit-touch-callout: none;
+	}
+
+	.powered-by {
+		font-size: 11px;
+		margin: 16px 0 6px;
+	}
+}
+
+/* Very small phones */
+@media (max-width: 360px) {
+	.bubble {
+		max-width: 88%;
+		font-size: 14px;
+	}
+
+	.flip-card-front,
+	.flip-card-back {
+		padding: 24px 20px 20px;
+	}
+}

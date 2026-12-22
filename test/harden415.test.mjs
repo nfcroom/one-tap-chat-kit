@@ -1,0 +1,93 @@
+// 4.3.15: no personal or old-brand strings in the shipped tree, one repository name
+// everywhere, the setup page never prints it, and two wording fixes stay fixed.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+// Built from parts so this file never contains the strings it forbids.
+const FORBIDDEN = [
+	['he', 'nry', 'un', 'zhao'], ['un', 'zhao'], ['hila', 'ok'], ['bian', 'tie'], ['nta', 'gio'], ['变', '贴']
+].map((p) => p.join(''));
+const SKIP_DIRS = new Set(['node_modules', '.wrangler', 'v4313', '.git']);
+const TEXT = /\.(js|mjs|css|html|md|json|toml|yml|yaml|cmd|txt|example|svg)$/i;
+
+function walk(dir, out = []) {
+	for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+		if (SKIP_DIRS.has(e.name)) continue;
+		const p = path.join(dir, e.name);
+		if (e.isDirectory()) walk(p, out);
+		else if (TEXT.test(e.name) || e.name.startsWith('.')) out.push(p);
+	}
+	return out;
+}
+
+let passed = 0, failed = 0;
+async function test(name, fn) {
+	try { await fn(); passed++; console.log('  PASS ' + name); }
+	catch (e) { failed++; console.log('  FAIL ' + name + '  ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e)); }
+}
+
+console.log('\n4.3.15 publisher-neutral tree');
+
+await test('no personal handle or old brand string anywhere in the shipped tree (source, docs, CI, dist)', () => {
+	const files = walk(root);
+	assert.ok(files.length > 60, 'walked too few files: ' + files.length);
+	const hits = [];
+	for (const f of files) {
+		const s = fs.readFileSync(f, 'utf8').toLowerCase();
+		for (const w of FORBIDDEN) if (s.includes(w.toLowerCase())) hits.push(path.relative(root, f) + ' → ' + w.length + ' chars');
+	}
+	assert.deepEqual(hits, []);
+});
+
+await test('one repository name: config, workflow upstream and both workflow gates agree; portable link points at this version', () => {
+	const cfg = read('site/config.js');
+	const repo = (cfg.match(/deployRepo:\s*'([^']+)'/) || [])[1];
+	assert.match(repo || '', /^[a-z0-9-]+\/[a-z0-9._-]+$/i, 'deployRepo must be owner/repo');
+	const wf = read('.github/workflows/portable-bundle.yml');
+	assert.equal((wf.match(/UPSTREAM:\s*(\S+)/) || [])[1], repo, 'workflow UPSTREAM');
+	assert.ok(wf.includes("github.repository == '" + repo + "'"), 'workflow repository gate');
+	assert.ok(read('test/v42.test.mjs').includes(repo.split('/')[0] + '\\/' + repo.split('/')[1]), 'v42 gate test');
+	const version = JSON.parse(read('package.json')).version;
+	assert.equal(
+		(cfg.match(/portableUrl:\s*'([^']+)'/) || [])[1],
+		`https://github.com/${repo}/releases/download/v${version}/nfc-tap-chat-v${version}.zip`
+	);
+});
+
+await test('the setup page never prints the repository name; the note only explains the copy', () => {
+	const site = read('site/index.html');
+	const body = site.slice(site.indexOf('function updateDeployNote'), site.indexOf("var portable = (cfg.portableUrl"));
+	assert.ok(body.length > 200, 'function not found');
+	assert.ok(!/\brepo\b/.test(body.replace(/yourname\/your-repo/g, '').replace(/public repository/g, '')), 'note must not use the repo name');
+	assert.ok(!/github\.com\//.test(body), 'note must not print a github.com address');
+	assert.match(body, /你自己的 GitHub 账号/);
+	assert.match(body, /your own GitHub account/);
+});
+
+await test('README describes the real RSA identity: generated once, stored, stable', () => {
+	const readme = read('README.md');
+	assert.ok(!/rotated in memory/i.test(readme));
+	assert.match(readme, /generated once and stored in the node's Durable\s+Object/);
+	assert.ok(/storage\.get\('rsaKeyPair'\)/.test(read('worker/index.js')) && /storage\.put\('rsaKeyPair'/.test(read('worker/index.js')), 'worker must really persist the key');
+});
+
+await test('no "no monthly bill" / 零月费 promise on the setup page; the free-plan limit is stated', () => {
+	const site = read('site/index.html');
+	assert.ok(!/no monthly bill/i.test(site));
+	assert.ok(!/零月费/.test(site));
+	assert.match(site, /free plan within its usage limits/);
+	assert.match(site, /免费套餐的用量额度/);
+});
+
+await test('NodeCrypt ISC notice is kept intact', () => {
+	const lic = read('LICENSE');
+	assert.match(lic, /ISC License/);
+	assert.match(lic, /Copyright \(c\) 2024, NodeCrypt/);
+});
+
+console.log(`\nharden415 tests: ${passed} passed, ${failed} failed`);
+if (failed) process.exit(1);

@@ -1,0 +1,12 @@
+# Windows batch must keep CRLF, or `goto`/`call :label` silently break.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Shell scripts stay LF.
+*.sh text eol=lf
+
+# Keep the built assets byte-exact.
+dist/** -text
+*.png binary
+*.webp binary
+*.woff2 binary

@@ -1,0 +1,206 @@
+name: Rebuild portable bundle
+
+# Keeps the Windows portable zip on the release in sync with the source tree.
+# Two separate assets, by design:
+#   BASE_TAG/BASE_ASSET  = permanent runtime base (node.exe, wrangler, deploy.cmd).
+#                          NEVER delete or rename this asset; CI downloads it every run.
+#   RELEASE_TAG/ASSET    = the downloadable product, rebuilt from current source.
+# The base stays only as a CI input; the setup page links to the product asset.
+# dist/, worker/ AND wrangler.toml are always replaced with the current source.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "client/**"
+      - "dist/**"
+      - "deploy.cmd"
+      - "worker/**"
+      - "site/**"
+      - "wrangler.toml"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.js"
+      - ".github/workflows/portable-bundle.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: portable-bundle
+  cancel-in-progress: true
+
+env:
+  # Only this repository owns the permanent CI base asset.
+  UPSTREAM: nfcroom/one-tap-chat-kit
+  # PERMANENT CI INPUT. Keep this exact tag + filename on the release forever.
+  # The filename keeps its original name: the asset really exists under it, and
+  # renaming a permanent input would break every future run.
+  BASE_TAG: v1.0
+  BASE_ASSET: portable-base-v1.0.zip
+  # Product and source assets are derived from package.json in the Guard step:
+  #   ASSET        = nfc-tap-chat-v<VERSION>.zip
+  #   SOURCE_ASSET = one-tap-chat-v<VERSION>.zip
+  # Version comes from package.json, so filenames can never drift from the
+  # shipped tag. BASE_ASSET above is the only permanent, fixed filename.
+
+jobs:
+  rebuild:
+    # Only the upstream repo owns the permanent base asset. The fork check is
+    # redundant today but kept as a second gate if the repo is ever renamed or
+    # transferred, so a buyer fork can never run (and fail) this workflow.
+    if: github.repository == 'nfcroom/one-tap-chat-kit' && !github.event.repository.fork
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Guard - version consistency and permanent base asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          # Single source of truth: the version in package.json.
+          VERSION=$(node -p "require('./package.json').version")
+          RELEASE_TAG="v$VERSION"
+          ASSET="nfc-tap-chat-${RELEASE_TAG}.zip"
+          SOURCE_ASSET="one-tap-chat-${RELEASE_TAG}.zip"
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          echo "ASSET=$ASSET" >> "$GITHUB_ENV"
+          echo "SOURCE_ASSET=$SOURCE_ASSET" >> "$GITHUB_ENV"
+          # CHANGELOG must open with the same version, or the tag and the
+          # documented release disagree.
+          head -5 CHANGELOG.md | grep -Eq "^## ${VERSION//./\\.}( |$)" \
+            || { echo "CHANGELOG top section must be $VERSION (from package.json)."; exit 1; }
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "package.json version is not x.y.z: $VERSION"; exit 1; }
+          LOCK=$(node -p "require('./package-lock.json').version")
+          test "$LOCK" = "$VERSION" || { echo "package-lock.json ($LOCK) does not match package.json ($VERSION)"; exit 1; }
+          LOCKPKG=$(node -p "require('./package-lock.json').packages[''].version")
+          test "$LOCKPKG" = "$VERSION" || { echo "package-lock.json root package ($LOCKPKG) does not match package.json ($VERSION)"; exit 1; }
+          test "$BASE_ASSET" != "$ASSET" || { echo "BASE_ASSET must differ from ASSET"; exit 1; }
+          test "$BASE_TAG" != "$RELEASE_TAG" || { echo "BASE_TAG must differ from RELEASE_TAG"; exit 1; }
+          gh release view "$BASE_TAG" --json assets --jq '.assets[].name' \
+            | grep -Fx "$BASE_ASSET" > /dev/null \
+            || { echo "Missing permanent base asset $BASE_TAG/$BASE_ASSET. Restore it; do not delete or rename."; exit 1; }
+
+      - name: Install dependencies and build
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Download runtime base bundle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p base
+          gh release download "$BASE_TAG" --pattern "$BASE_ASSET" --dir base --clobber
+          unzip -q "base/$BASE_ASSET" -d base/unpacked
+          test -d base/unpacked/portable
+
+      - name: Swap in current dist, worker, wrangler.toml and deploy.cmd
+        run: |
+          set -e
+          rm -rf base/unpacked/portable/dist base/unpacked/portable/worker
+          cp -r dist base/unpacked/portable/dist
+          cp -r worker base/unpacked/portable/worker
+          mkdir -p base/unpacked/portable/client/js
+          cp client/js/util.aead.js base/unpacked/portable/client/js/util.aead.js
+          cp wrangler.toml base/unpacked/portable/wrangler.toml
+          # deploy.cmd comes from the repo so its wording and its
+          # "use the prebuilt dist" step always match this release
+          cp deploy.cmd base/unpacked/portable/deploy.cmd
+          diff -qr dist base/unpacked/portable/dist
+          diff -qr worker base/unpacked/portable/worker
+          diff -q wrangler.toml base/unpacked/portable/wrangler.toml
+          diff -q deploy.cmd base/unpacked/portable/deploy.cmd
+          test -f base/unpacked/portable/client/js/util.aead.js
+          (cd base/unpacked/portable && npx --yes wrangler deploy --dry-run)
+
+      - name: Verify fixed code before packing
+        run: |
+          set -e
+          grep -q 'ensureKeyPair' worker/index.js
+          grep -q 'if (idx >= 0)' worker/index.js
+          ! grep -q '|| true' worker/utils.js
+          grep -q 'room name and password can have at most' dist/assets/*.js
+          grep -q 'resolveOwner' worker/index.js
+          grep -q 'nfc_owner_node' dist/assets/*.js
+          grep -q 'prebuilt app' deploy.cmd
+          grep -q 'login-modal open' dist/assets/*.js
+          grep -q 'nfc-owner-backup-v2' dist/assets/*.js
+          grep -q 'restore-entry' dist/assets/*.js
+          ! grep -q 'debug:!0' dist/assets/*.js
+          grep -q 'AI-generated sample portraits' client/public/avatars/README.md
+          ! grep -Eq '(^|[^[:alnum:]_])(alert|confirm)\(' dist/assets/*.js
+          python3 - <<'PY'
+          import re, sys
+          s = open('client/js/util.i18n.js', encoding='utf-8').read()
+          langs = ['en', 'zh', 'es', 'fr', 'de']
+          starts = {l: re.search(r'\n\s{1,2}' + l + r':\s*\{', s).start() for l in langs}
+          ordered = sorted(starts.items(), key=lambda x: x[1])
+          end = s.index('export function t')
+          info = {}
+          for i, (lang, _) in enumerate(ordered):
+              block = s[starts[lang]:ordered[i + 1][1] if i + 1 < len(ordered) else end]
+              keys = re.findall(r"""['"]([a-z_]+\.[a-z_0-9]+)['"]\s*:""", block)
+              info[lang] = (len(keys), len(set(keys)))
+          print('i18n (entries,unique)', info)
+          unique_counts = {u for _, u in info.values()}
+          ok = len(unique_counts) == 1 and all(n == u for n, u in info.values())
+          sys.exit(0 if ok else 1)
+          PY
+
+      - name: Repack
+        run: |
+          cd base/unpacked
+          zip -qrD "../../$ASSET" portable
+
+      - name: Verify package structure
+        run: |
+          set -e
+          unzip -tq "$ASSET"
+          top=$(unzip -l "$ASSET" | awk 'NR>3 {print $4}' | cut -d/ -f1 | grep -v '^$' | sort -u)
+          test "$top" = "portable" || { echo "unexpected top level: $top"; exit 1; }
+          unzip -l "$ASSET" | grep -q "portable/deploy.cmd"
+          unzip -l "$ASSET" | grep -q "portable/node/node.exe"
+          unzip -l "$ASSET" | grep -q "portable/node_modules/wrangler/bin/wrangler.js"
+          unzip -p "$ASSET" portable/worker/index.js | cmp - worker/index.js
+          unzip -p "$ASSET" portable/worker/utils.js | cmp - worker/utils.js
+          unzip -p "$ASSET" portable/wrangler.toml | cmp - wrangler.toml
+          unzip -p "$ASSET" portable/deploy.cmd | cmp - deploy.cmd
+          echo "entries: $(unzip -l "$ASSET" | tail -1 | awk '{print $2}')"
+          echo "size:    $(stat -c%s "$ASSET") bytes"
+
+      - name: Build source kit
+        run: |
+          set -e
+          rm -rf source
+          mkdir -p source/app
+          git ls-files -z | tar --null -T - -cf - | tar -xf - -C source/app
+          cd source
+          zip -qr "../$SOURCE_ASSET" app
+          cd ..
+          unzip -tq "$SOURCE_ASSET"
+          top=$(unzip -l "$SOURCE_ASSET" | awk 'NR>3 {print $4}' | cut -d/ -f1 | grep -v '^$' | sort -u)
+          test "$top" = "app" || { echo "unexpected source top level: $top"; exit 1; }
+          unzip -p "$SOURCE_ASSET" app/client/js/util.dialog.js | grep -q 'app-dialog-overlay'
+          unzip -p "$SOURCE_ASSET" app/client/public/avatars/README.md | grep -q 'AI-generated sample portraits'
+          echo "source entries: $(unzip -l "$SOURCE_ASSET" | tail -1 | awk '{print $2}')"
+          echo "source size:    $(stat -c%s "$SOURCE_ASSET") bytes"
+
+      - name: Replace release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          gh release view "$RELEASE_TAG" >/dev/null || gh release create "$RELEASE_TAG" --generate-notes
+          gh release upload "$RELEASE_TAG" "$ASSET" --clobber
+          gh release upload "$RELEASE_TAG" "$SOURCE_ASSET" --clobber

@@ -1,0 +1,47 @@
+{
+  "name": "nfc-tap-chat",
+  "version": "4.3.15",
+  "description": "White-label NFC one-tap end-to-end encrypted chat. Deploy to your own Cloudflare account under your own brand.",
+  "main": "worker/index.js",
+  "scripts": {
+    "build": "vite build",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "build:docker": "vite build",
+    "test": "node test/aead.test.mjs && node test/config.test.mjs && node test/qr.test.mjs && node test/bottle.test.mjs && node test/bottle-ui.test.mjs && node test/v42.test.mjs && node test/nfc-ui.test.mjs && node test/flow.test.mjs && node test/flow-worker.test.mjs && node test/claim-ui.test.mjs && node test/hardening.test.mjs && node test/theme.test.mjs && node test/recovery.test.mjs && node test/router.test.mjs && node test/xss.test.mjs && node test/claim-race.test.mjs && node test/i18n.test.mjs && node test/files.test.mjs && node test/limiter.test.mjs && node test/polish.test.mjs && node test/harden412.test.mjs && node test/tagproof.test.mjs && node test/harden413.test.mjs && node test/harden414.test.mjs && node test/harden415.test.mjs"
+  },
+  "cloudflare": {
+    "label": "NFC One-Tap Encrypted Chat (white-label)",
+    "products": [
+      "Workers",
+      "Durable Objects"
+    ],
+    "bindings": {
+      "CLAIM_TOKEN": {
+        "description": "A one-time setup key used once to claim your node (at least 20 random letters and digits; the setup page can generate one for you). It stops working after you claim the node. After claiming, download your encrypted Owner backup in Settings: that is your recovery."
+      }
+    }
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "homepage": "",
+  "devDependencies": {
+    "autoprefixer": "^10.4.21",
+    "cssnano": "^7.0.7",
+    "terser": "^5.39.2",
+    "vite": "^6.3.5",
+    "wrangler": "^4.16.1"
+  },
+  "dependencies": {
+    "@dicebear/core": "^9.2.2",
+    "@dicebear/micah": "^9.2.2",
+    "buffer": "^6.0.3",
+    "dompurify": "^3.2.6",
+    "elliptic": "^6.6.1",
+    "emoji-picker-element": "^1.26.3",
+    "fflate": "^0.8.2",
+    "js-sha256": "^0.11.0"
+  },
+  "type": "module"
+}

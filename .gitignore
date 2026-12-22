@@ -1,0 +1,16 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env
+.env.*
+*.log
+.DS_Store
+# dist/ is committed on purpose: the Deploy button works even if the build step is skipped.
+build-check/
+
+.wst*/
+*.sqlite*
+*.map
+claim-token.txt
+claim-link.txt
+deployed-url.txt

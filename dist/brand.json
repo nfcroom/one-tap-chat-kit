@@ -1,0 +1,14 @@
+{
+  "name": "Private Chat",
+  "shortName": "Chat",
+  "tagline": "Tap to open a private, end-to-end encrypted room.",
+  "footer": "",
+  "accentColor": "",
+  "logoUrl": "",
+  "aboutTitle": "What is this?",
+  "aboutBody": "A private, end-to-end encrypted chat room. Messages are encrypted on your device and the server only relays ciphertext, so it never sees what you write.",
+  "contactEmail": "",
+  "privacyUrl": "",
+  "termsUrl": "",
+  "pinnedServerKeyFingerprint": ""
+}
