@@ -11,6 +11,7 @@ echo.
 
 cd /d "%~dp0"
 set "DEPLOY_LOG=%TEMP%\nfc-chat-deploy.log"
+set "CLAIM_FILE=%~dp0claim-token.txt"
 
 rem ---- 1. locate node --------------------------------------------------
 set "NODE_EXE="
@@ -23,11 +24,11 @@ if not defined NODE_EXE goto no_node
 
 for %%I in ("%NODE_EXE%") do set "NODEDIR=%%~dpI"
 set "PATH=%NODEDIR%;%PATH%"
-echo [1/4] Node found
+echo [1/5] Node found
 "%NODE_EXE%" --version
 echo.
 
-echo [2/4] Installing dependencies
+echo [2/5] Installing dependencies
 if exist "node_modules\.package-lock.json" (
   echo       already installed - skipping
 ) else (
@@ -36,7 +37,7 @@ if exist "node_modules\.package-lock.json" (
 )
 echo.
 
-echo [3/4] Preparing the web app
+echo [3/5] Preparing the web app
 rem Source tree (client\ present): always rebuild, so a stale dist can never
 rem be published. Portable bundle (no client\ folder): use the shipped dist.
 if exist "client\index.html" (
@@ -52,12 +53,31 @@ if exist "client\index.html" (
 )
 echo.
 
-rem -- Step 4: no setup values to type. With no CLAIM_TOKEN on the node,
-rem -- the first person to open it becomes its owner automatically, once
-rem -- and for all. The random workers.dev address is the only guard.
-echo [4/4] Publishing to Cloudflare
+rem -- Step 4: a one-time claim token. Without it, a freshly deployed node
+rem -- could be taken over by whoever happens to open it first. The token is
+rem -- generated here, never stored on the server (only its hash is compared),
+rem -- and becomes useless once the node is claimed.
+echo [4/5] Generating a one-time owner claim token
+set "CLAIM_TOKEN="
+if exist "%CLAIM_FILE%" (
+  for /f "usebackq tokens=*" %%T in ("%CLAIM_FILE%") do set "CLAIM_TOKEN=%%T"
+)
+if not defined CLAIM_TOKEN (
+  rem Run node directly and read the result back from a file. Putting a quoted
+  rem program path plus a quoted argument inside for /f makes cmd strip the outer
+  rem quotes, which breaks "C:\Program Files\nodejs\node.exe".
+  "%NODE_EXE%" -e "process.stdout.write(require('crypto').randomBytes(24).toString('base64url'))" > "%CLAIM_FILE%" 2>nul
+  if exist "%CLAIM_FILE%" for /f "usebackq tokens=*" %%T in ("%CLAIM_FILE%") do set "CLAIM_TOKEN=%%T"
+)
+if not defined CLAIM_TOKEN goto fail_token
+> "%CLAIM_FILE%" echo !CLAIM_TOKEN!
+echo       token saved to claim-token.txt - one-time use only. After claiming,
+echo       download your Owner Backup in Node Admin (or update CLAIM_TOKEN + RESET_OWNER).
+echo.
 
-rem -- Step 4a: make sure we are logged in. Checked explicitly instead of
+echo [5/5] Publishing to Cloudflare
+
+rem -- Step 5a: make sure we are logged in. Checked explicitly instead of
 rem -- guessing from error text, so a cancelled login is always caught.
 call npx --yes wrangler whoami > "%DEPLOY_LOG%" 2>&1
 findstr /I /C:"You are logged in" "%DEPLOY_LOG%" >nul
@@ -70,10 +90,10 @@ if errorlevel 1 (
   echo.
 )
 
-rem -- Step 4b: deploy. CI=1 makes wrangler fail with a readable message
+rem -- Step 5b: deploy. CI=1 makes wrangler fail with a readable message
 rem -- instead of waiting on a prompt we cannot see (first-run subdomain).
 set "CI=1"
-call npx --yes wrangler deploy --keep-vars > "%DEPLOY_LOG%" 2>&1
+call npx --yes wrangler deploy --keep-vars --var "CLAIM_TOKEN:!CLAIM_TOKEN!" > "%DEPLOY_LOG%" 2>&1
 set "RC=%ERRORLEVEL%"
 set "CI="
 if not "%RC%"=="0" (
@@ -95,8 +115,9 @@ if not defined LIVE_URL (
   goto done_nourl
 )
 
-set "OPEN_URL=!LIVE_URL!"
+set "CLAIM_URL=!LIVE_URL!/#claim=!CLAIM_TOKEN!"
 > "deployed-url.txt" echo !LIVE_URL!
+> "claim-link.txt" echo !CLAIM_URL!
 
 echo.
 echo ============================================================
@@ -105,14 +126,13 @@ echo.
 echo   !LIVE_URL!
 echo ============================================================
 echo.
-echo   STEP 1 - open this link in your browser now:
+echo   STEP 1 - open this link once to make the node yours:
 echo.
-echo   !OPEN_URL!
+echo   !CLAIM_URL!
 echo.
-echo   The first person to open a new node becomes its owner
-echo   automatically - no key to copy, nothing to type. Keep this
-echo   random address private until you have claimed the node;
-echo   after that nobody else can take it over.
+echo   Until you open it, nobody can claim the node - not even a
+echo   stranger who finds the address. After you open it, the token
+echo   stops working and only your browser can administer the node.
 echo.
 echo   STEP 2 - in the app, open Settings and use the admin panel to
 echo   set your own name, colour and logo, and to create NFC tags.
@@ -125,11 +145,13 @@ echo   owner. On this computer open Settings, Owner credential, and use
 echo   Copy owner link. Send the link to your phone and open it there
 echo   once. Keep that link private, it works like a password.
 echo.
-echo   Saved to: deployed-url.txt
-echo   After claiming, download your encrypted Owner backup in
-echo   Settings - that is your recovery if you lose this browser.
+echo   Saved to: deployed-url.txt  and  claim-link.txt
+echo   If you have already claimed this node, you can ignore the claim
+echo   page that opens next. The token only works once.
+echo   The claim token is used once. After claiming, download your
+echo   encrypted Owner backup in Settings - that is your recovery.
 echo.
-start "" "!OPEN_URL!"
+start "" "!CLAIM_URL!"
 echo Press any key to close this window.
 pause >nul
 exit /b 0
@@ -162,7 +184,7 @@ pause >nul
 exit /b 0
 
 :no_node
-echo [1/4] Node.js was not found on this computer.
+echo [1/5] Node.js was not found on this computer.
 echo.
 echo   Node.js is required once, to build and publish the app.
 echo   1. Go to  https://nodejs.org  and download the LTS version.
@@ -171,6 +193,17 @@ echo   3. Close this window and double-click deploy.cmd again.
 echo.
 echo   No Node.js is needed after deployment - and none is needed
 echo   on the phones that tap your tag.
+echo.
+echo Press any key to close this window.
+pause >nul
+exit /b 1
+
+:fail_token
+echo.
+echo The one-time owner token could not be generated, so nothing was
+echo published. This is unexpected - please check that Node.js works:
+echo.
+echo   "%NODE_EXE%" --version
 echo.
 echo Press any key to close this window.
 pause >nul

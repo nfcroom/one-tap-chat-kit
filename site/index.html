@@ -472,9 +472,9 @@
       <div class="step-card">
         <div class="step-title"><h3 data-i18n="s2_t">Open your node &amp; customize your brand</h3><span class="time-tag" data-i18n="s2_time">~ 1 min</span></div>
         <ul class="check-list">
-          <li data-i18n-html="s2_li1"><strong>Open your new <code>workers.dev</code> address.</strong> The first person to open it becomes the owner automatically — nothing to paste or confirm. Do this right after deployment, before sharing the address with anyone.</li>
+          <li data-i18n-html="s2_li1"><strong>Open your new <code>workers.dev</code> address and click “Yes, this is my node”.</strong> Do this right after deployment, before sharing the address with anyone: until you click, whoever opens it first could claim it.</li>
           <li data-i18n-html="s2_li2">On the home screen, click <strong>Set up your node &amp; NFC tags</strong> (no need to open a chat room first) to set your own product name, tagline, and contact email. Changes apply immediately.</li>
-          <li data-i18n-html="s2_li3">That is it — you own the node. The random address is what keeps strangers from finding it first.</li>
+          <li data-i18n-html="s2_li3">That is it — you own the node, and nobody else can claim it afterwards. If you later attach your own domain to it, claim the node first.</li>
         </ul>
         <div class="callout">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/><path d="M12 8v5m0 3h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -521,7 +521,7 @@
           <li data-i18n-html="s4_li2">Starter policy templates are included in <code>docs/ACCEPTABLE-USE.md</code> and <code>docs/PRIVACY-POLICY.md</code> for adaptation.</li>
           <li data-i18n="s4_li3">Visitors can report a room from the app. Reports carry metadata only (room, time, fixed reason, a short address hash). Attaching message text is off unless you switch it on.</li>
           <li data-i18n="s4_li4">Messages and files are live only: they are not kept, and there is no chat history. Someone who taps in later will not see what was sent before. Short text notes for later are kept encrypted until they are read, for up to 7 days.</li>
-          <li data-i18n-html="s4_li4">Use <strong>Emergency shut-off</strong> in Node Admin anytime to disconnect everyone immediately and refuse new connections.</li>
+          <li data-i18n-html="s4_li5">Use <strong>Emergency shut-off</strong> in Node Admin anytime to disconnect everyone immediately and refuse new connections.</li>
         </ul>
         <div class="callout">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/><path d="M12 8v5m0 3h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -616,9 +616,9 @@
       s1_sub_a2: 'Do <strong>not</strong> press Deploy to Cloudflare again — that creates a second repository.',
       s2_t: 'Open your node & customize your brand',
       s2_time: '~ 1 min',
-      s2_li1: '<strong>Open your new <code>workers.dev</code> address.</strong> The first person to open it becomes the owner automatically — nothing to paste or confirm. Do this right after deployment, before sharing the address with anyone.',
+      s2_li1: '<strong>Open your new <code>workers.dev</code> address and click “Yes, this is my node”.</strong> Do this right after deployment, before sharing the address with anyone: until you click, whoever opens it first could claim it.',
       s2_li2: 'On the home screen, click <strong>Set up your node &amp; NFC tags</strong> (no need to open a chat room first) to set your own product name, tagline, and contact email. Changes apply immediately.',
-      s2_li3: 'That is it — you own the node. The random address is what keeps strangers from finding it first.',
+      s2_li3: 'That is it — you own the node, and nobody else can claim it afterwards. If you later attach your own domain to it, claim the node first.',
       s2_callout: '<strong>Download the encrypted owner backup</strong> from Node Admin → Owner backup. It is the only way back if you lose this browser, so save it now.',
       s3_t: 'Create a tag and write it once',
       s3_time: '~ 2 min',
@@ -639,7 +639,7 @@
       s4_li2: 'Starter policy templates are included in <code>docs/ACCEPTABLE-USE.md</code> and <code>docs/PRIVACY-POLICY.md</code> for adaptation.',
       s4_li3: 'Visitors can report a room from the app. Reports carry metadata only (room, time, fixed reason, a short address hash). Attaching message text is off unless you switch it on.',
       s4_li4: 'Messages and files are live only: they are not kept, and there is no chat history. Someone who taps in later will not see what was sent before. Short text notes for later are kept encrypted until they are read, for up to 7 days.',
-      s4_li4: 'Use <strong>Emergency shut-off</strong> in Node Admin anytime to disconnect everyone immediately and refuse new connections.',
+      s4_li5: 'Use <strong>Emergency shut-off</strong> in Node Admin anytime to disconnect everyone immediately and refuse new connections.',
       s4_callout: '<strong>Independent operation &amp; no legal advice.</strong> The software template and NFC hardware provider does not host, monitor, or control your node and assumes no liability for user-generated content.',
       priv_h3: 'Your data stays in your account',
       priv_p1: 'Room names and passwords live in the <code>#</code> fragment of your link, which browsers never send to a server. Messages are encrypted on the device, so your Cloudflare Worker only ever relays ciphertext.',
@@ -684,9 +684,9 @@
       s1_sub_a2: '<strong>切勿</strong>再次点击“部署到 Cloudflare”按钮，否则会重复创建仓库。',
       s2_t: '打开你的节点并设置专属名称',
       s2_time: '约 1 分钟',
-      s2_li1: '<strong>打开部署生成的 <code>workers.dev</code> 网址。</strong>第一个打开的人会自动成为所有者——无需粘贴或确认。请在部署完成后立刻打开，别把地址先发给别人。',
+      s2_li1: '<strong>打开部署生成的 <code>workers.dev</code> 网址，点击“是的，这是我的节点”。</strong>请在部署完成后立刻完成，别把地址先发给别人：在你点击之前，第一个打开它的人就能抢先认领。',
       s2_li2: '在首页点击<strong>“立即配置节点与 NFC 标签”</strong>（无需先建聊天室），即可自定义产品名称、副标题和联系邮箱，实时生效。',
-      s2_li3: '就这样，节点归你了。那个随机地址就是防止陌生人抢先找到它的保障。',
+      s2_li3: '就这样，节点归你了，之后没有别人能再认领它。以后如果要给节点绑定你自己的域名，请先完成这一步。',
       s2_callout: '<strong>请立即下载“所有者加密备份”</strong>（节点管理 → 所有者备份）。若清理浏览器缓存或换手机，备份文件是找回管理权的唯一凭证，请现在就保存。',
       s3_t: '创建标签链接并写入一次',
       s3_time: '约 2 分钟',
@@ -707,7 +707,7 @@
       s4_li2: '源码仓库内的 <code>docs/ACCEPTABLE-USE.md</code> 与 <code>docs/PRIVACY-POLICY.md</code> 提供了可修改的政策模板。',
       s4_li3: '访客可在应用内举报问题房间。举报默认只带元数据（房间标识、时间、固定原因、简短地址哈希）；附带消息文本默认关闭，需节点所有者手动开启。',
       s4_li4: '消息和文件只在实时传递，不会保存，也没有聊天记录：之后才碰标签进来的人看不到之前发过的内容。给之后的人留的短文字留言会加密保存，读取前最长保留 7 天。',
-      s4_li4: '如遇异常，可在节点管理中使用<strong>紧急关闭</strong>功能，立即断开所有人连接并拒绝新访问。',
+      s4_li5: '如遇异常，可在节点管理中使用<strong>紧急关闭</strong>功能，立即断开所有人连接并拒绝新访问。',
       s4_callout: '<strong>独立运营与免责声明：</strong>软件模板与 NFC 硬件提供方不托管、不监控、不介入你的节点运行，亦不对任何用户产生的内容承担责任。本页内容不构成法律建议。',
       priv_h3: '数据只留在你自己的账号里',
       priv_p1: '房间名与密码保存在网址 <code>#</code> 井号后面，浏览器永远不会把它们发送给服务器。消息在手机端加密，你的 Cloudflare Worker 只中转密文。',

@@ -139,13 +139,10 @@ await test('the hero note on the dark hero is light; docs use one spelling; site
 	assert.match(site, /live_only|not kept|no chat history|没有聊天记录/i);
 });
 
-await test('deploy.cmd opens the node for a zero-input claim; line endings stay CRLF', () => {
+await test('deploy.cmd reminds that a claimed node can ignore the claim page; line endings stay CRLF', () => {
 	const d = fs.readFileSync(new URL('../deploy.cmd', import.meta.url));
 	const txt = d.toString('latin1');
-	assert.match(txt, /first person to open a new node becomes its owner/i);
-	assert.ok(!/--var\s+"CLAIM_TOKEN/.test(txt), 'deploy.cmd must not pass a claim token');
-	assert.match(txt, /deployed-url\.txt/);
-	assert.ok(!/claim-link\.txt|claim-token\.txt/.test(txt), 'no token files in the zero-input deployer');
+	assert.match(txt, /already claimed/i);
 	assert.equal((txt.match(/\r\n/g) || []).length, (txt.match(/\n/g) || []).length, 'deploy.cmd must stay CRLF');
 });
 

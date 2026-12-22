@@ -1,3 +1,4 @@
 # No setup values are required. The Deploy to Cloudflare button needs nothing
-# typed in: the first person to open the deployed node becomes its owner
-# automatically. Keep this file empty so the setup page shows no fields.
+# typed in: one click on "Yes, this is my node" the first time you open the
+# deployed node makes you its owner. Keep this file empty so the setup page
+# shows no fields.

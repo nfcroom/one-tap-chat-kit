@@ -85,11 +85,47 @@ export async function bindAdminPanel(root, secret) {
 function render(body, state) {
 	body.innerHTML = '';
 
+	// A short "start here" strip. The admin pane used to stack five unrelated
+	// blocks on one screen, so a first-time buyer could not tell where to begin.
+	// The three steps below are the ones that actually get a node working; the
+	// low-frequency safety blocks are folded away underneath.
+	body.appendChild(quickStartBlock());
+
 	body.appendChild(brandBlock(state.brand));
 	body.appendChild(tagsBlock(state.tags));
 	body.appendChild(backupBlock());
-	body.appendChild(securityBlock(state));
-	body.appendChild(reportsBlock(state.reports));
+
+	const advanced = el('details', 'settings-section admin-advanced');
+	advanced.appendChild(sectionTitle(t('admin.advanced', 'More options')));
+	const summary = el('summary', 'admin-advanced-summary');
+	summary.textContent = t('admin.advanced_hint', 'Security and abuse reports — open only if you need them');
+	advanced.appendChild(summary);
+	advanced.appendChild(securityBlock(state));
+	advanced.appendChild(reportsBlock(state.reports));
+	body.appendChild(advanced);
+}
+
+// ---- Quick start ------------------------------------------------------------
+
+function quickStartBlock() {
+	const wrap = el('div', 'settings-section admin-quickstart');
+	wrap.appendChild(sectionTitle(t('admin.quickstart_title', 'Start here')));
+	const lead = el('div', 'settings-item-desc admin-quickstart-lead');
+	lead.textContent = t('admin.quickstart_lead', 'Three steps to get your node ready. Nothing here needs a redeploy.');
+	wrap.appendChild(lead);
+	const steps = [
+		t('admin.quickstart_1', '1. Set your brand — name, colour and contact details below.'),
+		t('admin.quickstart_2', '2. Create a tag — write its link to an NFC sticker once.'),
+		t('admin.quickstart_3', '3. Download your owner backup — the only way back if you lose this browser.')
+	];
+	const list = el('ol', 'admin-quickstart-list');
+	for (const text of steps) {
+		const li = el('li', 'admin-quickstart-step');
+		li.textContent = text;
+		list.appendChild(li);
+	}
+	wrap.appendChild(list);
+	return wrap;
 }
 
 // ---- Brand ------------------------------------------------------------------

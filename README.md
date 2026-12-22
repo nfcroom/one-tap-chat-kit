@@ -22,11 +22,11 @@ not control.
    your copy of the code, which Cloudflare builds from.)
 2. Leave every field as it is and click **Deploy**. There is nothing to type,
    copy or paste — no token, no command.
-3. Open your new `workers.dev` address. The first person to open it becomes the
-   owner automatically and permanently. Do this right after deployment, before
-   sharing the address with anyone: the random address is what keeps a stranger
-   from reaching it first. (Deploying with `deploy.cmd` instead? It opens this
-   address for you at the end.)
+3. Open your new `workers.dev` address and click **Yes, this is my node**. Do
+   this right after deployment, before sharing the address with anyone: until
+   you click, whoever opens the address first could claim it. (Deploying with
+   `deploy.cmd` instead? It opens your private claim link for you at the end;
+   nothing to click or type.)
 4. Right after that, click **Set up your node & NFC tags** on the home
    screen (no room needs to exist first) to set your own name, color and
    contact details under **Settings → Node administration**.
@@ -37,7 +37,8 @@ not control.
 
 You type nothing and run no commands. If you deploy by hand rather than with the
 button, an optional `CLAIM_TOKEN` is still accepted (see MANUAL-EN.md); most
-buyers never need it.
+buyers never need it. If you attach your own domain to the node, claim the node
+first.
 
 Brand-new Cloudflare account? Cloudflare asks you to pick a free `workers.dev`
 name once. Pick anything, then continue.
@@ -78,10 +79,11 @@ skewed clocks still agree on which room is "today".
   data kept is room settings, tag registry entries, branding, abuse reports
   (metadata only), encrypted notes left for later — deleted once read or after
   7 days — and encrypted table bottles, kept for at most 72 hours.
-- **Claimed once, by first open:** a freshly deployed node is claimed
-  automatically by the first person to open it, and after that only the owner
-  can create rooms. A `CLAIM_TOKEN` may optionally be set to hand ownership to
-  a specific person instead.
+- **Claimed once, by one click:** a node deployed with the button is claimed by
+  the first person who clicks "Yes, this is my node" on it, and after that only
+  the owner can create rooms. Joining a room never claims a node. `deploy.cmd`
+  generates a one-time `CLAIM_TOKEN` for you, and a node that was reset needs a
+  new one, so a reset never turns it into "first visitor wins".
 - **Limits:** 60 connections per address (adjustable from 10 to 250 with the `MAX_CONN_PER_IP` variable, for venues where many phones share one Wi-Fi address), 300 per node, 100 active rooms. Public read endpoints (flow and table bottles) are rate limited too.
 
 The room password is a key-derivation factor and travels only in the URL
@@ -187,7 +189,7 @@ Policy templates to adapt (do not ship them unchanged) live in
 npm test
 ```
 
-Install dependencies first (`npm install`), then run the suites. Twenty-five
+Install dependencies first (`npm install`), then run the suites. Twenty-six
 suites run with plain Node, no test framework:
 
 - `test/aead.test.mjs` — RFC 8439 vectors, tamper rejection, and 200 random
@@ -238,6 +240,9 @@ suites run with plain Node, no test framework:
   (checked against the real `ChatRoom`), secure randomness fails closed, the
   flood guard counts real UTF-8 bytes, and the policy documents, spelling and
   `deploy.cmd` line endings stay consistent.
+- `test/harden416.test.mjs` — a node deployed with nothing typed is claimed by one
+  explicit click (never silently, never by joining a room), a reset node needs a
+  new token, and the setup page keeps unique text keys.
 - `test/harden415.test.mjs` — the shipped tree carries no personal handle or old
   brand string, one repository name everywhere, the setup page never prints it,
   and the RSA and free-plan wording stay accurate.

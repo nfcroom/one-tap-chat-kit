@@ -1,5 +1,48 @@
 # Changelog
 
+## 4.3.18 (claim panel button works; clearer node admin)
+
+Builds on 4.3.17. Rooms, tags, NFC data, the Worker name, Durable Object
+migrations and the crypto protocol are unchanged.
+
+- **Fixed: "Set up your node & NFC tags" button did nothing on a fresh node.**
+  The button sits on the login screen, outside the settings sidebar. Its click
+  bubbled to the global "click outside closes the sidebar" handler in ui.js,
+  which closed the panel on the very same click — the buyer saw no reaction.
+  The button now stops propagation, so the admin panel stays open. Reproduced
+  and verified in a real browser at phone width.
+- **Node administration is easier to scan.** A three-step "Start here" strip
+  (set your brand → create a tag → download your owner backup) leads the pane;
+  the low-frequency Security and Abuse reports blocks are folded into a
+  "More options" section. All five languages updated together.
+
+## 4.3.17 (claim by one click, reset needs a token, click-only setup)
+
+Builds on 4.3.16. Rooms, tags, NFC data, the Worker name, Durable Object
+migrations and the crypto protocol are unchanged.
+
+- **A node deployed with the button is claimed by one click, not silently.** The
+  first open shows "Is this your node?" with a single button. Merely opening the
+  address (a crawler, a link preview) no longer claims it. Nothing is typed.
+- **Joining a room never claims a node.** In the no-token case only the claim
+  button claims; a script that only speaks the chat protocol cannot.
+- **A reset node needs a new token.** Changing `RESET_OWNER` without a new
+  `CLAIM_TOKEN` leaves the node closed instead of "first visitor wins". The
+  recovery steps are back to "set both".
+- **`deploy.cmd` generates its own token again.** The Windows deployer was
+  already zero-input; 4.3.16 had removed the token for no gain in convenience.
+- **Honest wording.** The "random address" guard is gone from the README, the
+  manual, the setup page, `wrangler.toml` and the code comments. The address is
+  not secret: you pick its `workers.dev` name, and a node on your own domain
+  is listed in public certificate logs. The docs now say: open it right after
+  deploying, click once, and claim before attaching your own domain.
+- **Fixed (setup page):** two list items shared the key `s4_li4`, so the
+  "messages are live only, no history" line never showed and the emergency
+  shut-off line appeared twice. A test now rejects duplicate keys.
+- **Fixed:** a successful claim is no longer counted as a failed attempt; the
+  stale header comment in the Worker is corrected.
+- Tests: `harden416` covers the rules above on the real `ChatRoom`.
+
 ## 4.3.16 (zero-input setup: no commands, no token, just Next)
 
 A buyer-facing setup change only. Nothing about rooms, tags, NFC data, the

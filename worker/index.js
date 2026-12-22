@@ -13,9 +13,10 @@ import { createLimiter, admit, utf8Length } from './limiter.js';
 // What changed in this revision, and why:
 //   - Transport is ChaCha20-Poly1305 (see utils.js); unauthenticated packets
 //     are dropped instead of being parsed.
-//   - Rooms can be created only by the node owner, and ownership can no longer
-//     be claimed by whoever happens to arrive first: the deploy script prints a
-//     one-time claim token, and until the node is claimed no room can be made.
+//   - Rooms can be created only by the node owner. A node is claimed once:
+//     deploy.cmd generates a one-time claim token, and a node deployed with the
+//     Deploy button (nothing typed) is claimed by one explicit click on the
+//     first open. Until it is claimed no room can be made.
 //   - Stable NFC tags: a tag holds a public id plus a secret key, and the room
 //     is derived per day. The tag is written once and never rewritten, while the
 //     room still rotates.
@@ -698,18 +699,17 @@ export class ChatRoom {
 
 	// Redeem the deploy-time token for a brand new owner secret. Keeping the
 	// token as the owner secret made it a permanent bearer credential; here it
-	// is only ever compared with a hash and then discarded. With no token set,
-	// claimMode() is 'auto' and the first caller claims the node without one.
-	// A spent token stays spent even if RESET_OWNER clears the node; to take a
-	// node back, change RESET_OWNER (a new CLAIM_TOKEN is optional).
+	// is only ever compared with a hash and then discarded. With no token set on
+	// a node that was never reset, claimMode() is 'auto': the first person to
+	// open it and click "this is my node" becomes its owner (one-shot).
+	// A spent token stays spent even if RESET_OWNER clears the node: to take a
+	// node back the operator must set BOTH a new CLAIM_TOKEN and RESET_OWNER, so
+	// a reset can never turn the node into "first visitor wins".
 	claimMode() {
 		const tok = String((this.env && this.env.CLAIM_TOKEN) || '').trim();
 		if (tok) return isStrongClaimToken(tok) ? 'token' : 'weak';
-		// Zero-input default: the first visitor to open a freshly deployed node
-		// becomes its owner automatically. A CLAIM_TOKEN is now optional — set
-		// one only if you want to hand ownership to a specific person. The
-		// random workers.dev address is the guard, and the claim is one-shot:
-		// once ownerHash is set nobody else can take the node over.
+		if (String((this.env && this.env.ALLOW_UNCLAIMED) || '') === '1') return 'open';
+		if (String((this.env && this.env.RESET_OWNER) || '').trim()) return 'none';
 		return 'auto';
 	}
 
@@ -732,10 +732,13 @@ export class ChatRoom {
 		}
 	}
 
-	// Zero-input claim: no token is configured, so the first caller to open the
-	// fresh node becomes its owner. One-shot and serialized under nodeLock —
-	// after the first success every later call sees ownerHash and is refused.
+	// Zero-typing claim: no token is configured and the node was never reset, so
+	// the first person to confirm becomes its owner. One-shot and serialized
+	// under nodeLock: after the first success every later call sees ownerHash
+	// and is refused. Only this endpoint claims in 'auto' mode; a WebSocket join
+	// never does.
 	async handleAutoClaim(ip) {
+		if (this.claimMode() !== 'auto') return json({ ok: false, error: 'claim_token_required' }, 403);
 		if (await this.claimThrottled(ip)) return json({ ok: false, error: 'too_many_attempts' }, 429);
 		this.nodeLock = (this.nodeLock || Promise.resolve()).catch(() => null).then(async () => {
 			const node = await this.loadNode();
@@ -744,7 +747,6 @@ export class ChatRoom {
 			node.ownerHash = sha256Hex(ownerSecret);
 			node.claimMode = 'auto';
 			await this.state.storage.put('node', node);
-			await this.claimFailed(ip);
 			return json({ ok: true, ownerSecret });
 		});
 		return this.nodeLock;
@@ -752,7 +754,11 @@ export class ChatRoom {
 
 	async handleClaim(token, ip) {
 		const claimToken = String((this.env && this.env.CLAIM_TOKEN) || '').trim();
-		if (!claimToken) return this.handleAutoClaim(ip);
+		if (!claimToken) {
+			return this.claimMode() === 'auto'
+				? this.handleAutoClaim(ip)
+				: json({ ok: false, error: 'claim_token_required' }, 403);
+		}
 		if (!isStrongClaimToken(claimToken)) return json({ ok: false, error: 'claim_token_weak' }, 403);
 		const supplied = String(token || '').trim();
 		const tokenOk = !!supplied && safeEqual(sha256Hex(claimToken) || '', sha256Hex(supplied) || '');
@@ -795,11 +801,13 @@ export class ChatRoom {
 		return node;
 	}
 
-	// Claiming a fresh node: by default the first visitor becomes the owner (a
-	// zero-input claim). The random workers.dev address is the guard during that
-	// first-open window, and the claim is one-shot. A CLAIM_TOKEN is optional:
-	// set it only to hand ownership to a specific person instead of the first
-	// visitor (kept for existing nodes and operators who want a named claimant).
+	// Claiming a fresh node over the WebSocket needs either:
+	//   - CLAIM_TOKEN (deploy.cmd generates one), or
+	//   - ALLOW_UNCLAIMED=1, an explicit operator opt-out kept for nodes
+	//     upgraded from old builds.
+	// A node with neither is claimed only through POST /api/claim after one
+	// click ('auto' mode, see handleAutoClaim); joining a room never claims it,
+	// so a script that only speaks the chat protocol cannot take a fresh node.
 	async resolveOwner(secretHash) {
 		this.nodeLock = (this.nodeLock || Promise.resolve()).catch(() => null).then(async () => {
 			const node = await this.loadNode();
@@ -830,16 +838,13 @@ export class ChatRoom {
 				issuedOwnerSecret = randomId(24);
 				node.ownerHash = sha256Hex(issuedOwnerSecret);
 				node.claimMode = 'exchanged';
-			} else {
-				// Zero-input default. The first visitor to join holds a random
-				// owner secret generated in their own browser; adopt it as the
-				// node owner. This is one-shot: once ownerHash is set the branch
-				// above returns isOwner for the real owner and false for every
-				// later stranger, so nobody can take over after the claim.
-				// The random workers.dev address is what keeps strangers from
-				// finding the node during that first window.
+			} else if (this.claimMode() === 'open') {
+				// Legacy opt-in (ALLOW_UNCLAIMED=1): the first visitor to join
+				// becomes the owner, as in old builds.
 				node.ownerHash = secretHash;
-				node.claimMode = 'auto';
+				node.claimMode = 'legacy';
+			} else {
+				return { isOwner: false, claimed: false, reason: 'claim_token_required' };
 			}
 
 			await this.state.storage.put('node', node);

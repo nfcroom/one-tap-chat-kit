@@ -212,8 +212,9 @@ await test('docs: default deploy needs no claim key and nothing to paste', async
 		// never to paste a token or open a claim link.
 		assert.match(t, /leave every field/i, f + ' should say to leave fields alone');
 		assert.equal(/paste the token|paste the same token|paste the claim/i.test(t), false, f + ' still asks buyers to paste a token');
-		assert.equal(/claim link that the deployer prints|open `claim-link\.txt`/i.test(t), false, f + ' still describes a claim link');
-		assert.match(t, /first person to open|first open/i, f + ' should explain the zero-input claim');
+		// deploy.cmd prints its own claim link again, so only the README's button steps must not mention one.
+		if (f === 'README.md') assert.equal(/claim link that the deployer prints|open `claim-link\.txt`/i.test(t), false, f + ' still describes a claim link');
+		assert.match(t, /Yes, this is my node/, f + ' should explain the one-click claim');
 		// The optional named-person token path stays documented somewhere.
 		assert.match(t, /CLAIM_TOKEN/, f + ' should keep the optional token as an advanced note');
 	}

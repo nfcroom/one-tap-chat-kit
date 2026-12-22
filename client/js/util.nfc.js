@@ -471,13 +471,12 @@ export async function maybePromptClaim() {
 		return;
 	}
 	if (data.claimed !== false) return;
-	// Zero-input nodes: the first visitor becomes owner automatically. No token
-	// panel, no paste — the claim POST mints an owner secret on the server.
-	// 'open' is the legacy opt-in value kept for nodes upgraded from old builds.
-	if (data.claimMode === 'auto' || data.claimMode === 'open') {
-		await applyClaimToken(null);
-		return;
-	}
+	// 'open' is the legacy opt-in (ALLOW_UNCLAIMED=1): the first join claims.
+	if (data.claimMode === 'open') return;
+	// 'auto' nodes (deployed with the button, nothing typed) are claimed by one
+	// click on "yes, this is my node". It is never done silently on page load, so a
+	// crawler or link previewer that merely opens the address cannot take the node.
+	const autoMode = data.claimMode === 'auto';
 
 	const overlay = document.createElement('div');
 	overlay.id = 'claim-panel';
@@ -493,7 +492,7 @@ export async function maybePromptClaim() {
 	head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;';
 	const title = document.createElement('h2');
 	title.id = 'claim-panel-title';
-	title.textContent = t('claim.panel_title', 'Claim this node');
+	title.textContent = autoMode ? t('claim.auto_title', 'Is this your node?') : t('claim.panel_title', 'Claim this node');
 	title.style.cssText = 'margin:0;font-size:18px;letter-spacing:-.02em';
 	const closeBtn = document.createElement('button');
 	closeBtn.type = 'button';
@@ -509,9 +508,9 @@ export async function maybePromptClaim() {
 	const onKey = (e) => {
 		if (e.key === 'Escape') { closeOverlay(); return; }
 		if (e.key === 'Tab') {
-			const focusables = [closeBtn, input, button];
+			const focusables = input ? [closeBtn, input, button] : [closeBtn, button];
 			const idx = focusables.indexOf(document.activeElement);
-			if (idx === -1) { e.preventDefault(); input.focus(); return; }
+			if (idx === -1) { e.preventDefault(); (input || button).focus(); return; }
 			e.preventDefault();
 			const next = e.shiftKey ? (idx - 1 + focusables.length) % focusables.length : (idx + 1) % focusables.length;
 			focusables[next].focus();
@@ -523,16 +522,25 @@ export async function maybePromptClaim() {
 	head.append(title, closeBtn);
 	const desc = document.createElement('p');
 	desc.className = 'app-dialog-message';
-	desc.textContent = t('claim.panel_desc', 'Paste the claim token printed by deploy.cmd, or the CLAIM_TOKEN you set in Cloudflare.');
-	const input = document.createElement('input');
-	input.type = 'text';
-	input.className = 'claim-token-input';
-	input.placeholder = t('claim.panel_input', 'Claim token');
+	desc.textContent = autoMode
+		? t('claim.auto_desc', 'You have just deployed it. Tap the button below to become its owner. Do this before you share the address with anyone.')
+		: t('claim.panel_desc', 'Paste the claim token printed by deploy.cmd, or the CLAIM_TOKEN you set in Cloudflare.');
+	let input = null;
+	if (!autoMode) {
+		input = document.createElement('input');
+		input.type = 'text';
+		input.className = 'claim-token-input';
+		input.placeholder = t('claim.panel_input', 'Claim token');
+	}
 	const button = document.createElement('button');
 	button.type = 'button';
 	button.className = 'app-dialog-btn app-dialog-btn-primary';
-	button.textContent = t('claim.panel_button', 'Claim node');
-	button.onclick = () => {
+	button.textContent = autoMode ? t('claim.auto_button', 'Yes, this is my node') : t('claim.panel_button', 'Claim node');
+	button.onclick = autoMode ? async () => {
+		button.disabled = true;
+		closeOverlay();
+		await applyClaimToken(null);
+	} : () => {
 		const token = input.value.trim();
 		if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) {
 			button.textContent = t('nfc.link_invalid', 'This claim token is not valid.');
@@ -544,13 +552,16 @@ export async function maybePromptClaim() {
 	const hint = document.createElement('p');
 	hint.className = 'app-dialog-message';
 	hint.style.cssText = 'margin-top:12px;font-size:12px';
-	hint.textContent = t('claim.panel_hint', 'Nobody else can claim this node until you do.');
-	panel.append(head, desc, input, button, hint);
+	hint.textContent = autoMode
+		? t('claim.auto_hint', 'Until you do, anyone who opens this address could claim it.')
+		: t('claim.panel_hint', 'Nobody else can claim this node until you do.');
+	if (input) panel.append(head, desc, input, button, hint);
+	else panel.append(head, desc, button, hint);
 	overlay.appendChild(panel);
 	document.body.appendChild(overlay);
 	overlay.classList.add('show');
 	if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => overlay.classList.add('show'));
-	input.focus();
+	(input || button).focus();
 }
 
 
@@ -587,7 +598,12 @@ function showPostClaimWizard() {
 	btn.className = 'nfc-copy-btn ui-btn-primary';
 	btn.style.width = '100%';
 	btn.textContent = t('claim.open_admin', 'Set up your node & NFC tags');
-	btn.onclick = () => {
+	btn.onclick = (e) => {
+		// This button lives in the login screen, outside the settings sidebar.
+		// Without stopping propagation, the global "click outside closes the
+		// sidebar" handler in ui.js fires on the very same click and immediately
+		// closes the panel we just opened — the buyer sees nothing happen.
+		if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
 		if (typeof window.__ncOpenAdminSettings === 'function') {
 			window.__ncOpenAdminSettings();
 		}
@@ -612,8 +628,9 @@ function readClaimToken() {
 // into the node owner, which closes the window where a stranger could claim a
 // freshly deployed node first.
 async function applyClaimToken(token) {
-	// A null token means a zero-input node: the server mints an owner secret
-	// for the first caller. A string token is the legacy one-time-token path.
+	// A null token means a node deployed with nothing typed ('auto' mode): the
+	// server mints an owner secret for the one person who confirmed. A string
+	// token is the one-time-token path.
 	const auto = token === null || token === undefined;
 	const banner = showBanner(t('claim.working', 'Claiming this node …'));
 	try {

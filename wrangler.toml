@@ -30,12 +30,12 @@ new_sqlite_classes = ["ChatRoom"]
 # Add these in the Cloudflare dashboard (Workers -> your worker -> Settings ->
 # Variables), not in this file, so they stay out of your repo:
 #
-#   CLAIM_TOKEN         Optional. Set it only to hand ownership to one named
-#                       person instead of the first visitor. Redeeming it once
+#   CLAIM_TOKEN         Optional. Set it to hand ownership to one named person.
+#                       deploy.cmd generates one for you. Redeeming it once
 #                       returns a fresh random owner secret; the token is never
-#                       stored and cannot be used again. Leave it unset and the
-#                       first person to open a new node becomes its owner
-#                       automatically (zero input). Most buyers never set it.
+#                       stored and cannot be used again. Leave it unset (the
+#                       Deploy button does) and the first person to open a new
+#                       node and click "Yes, this is my node" becomes its owner.
 #
 #   MAX_CONN_PER_IP     Optional. Simultaneous connections allowed from one network
 #                       address (default 60, allowed range 10-250). Raise it for a
@@ -60,7 +60,8 @@ new_sqlite_classes = ["ChatRoom"]
 #
 #   MODE                Leave unset. "chat" is the default; "drop" is reserved.
 #
-#   RESET_OWNER         Change this value to take the node back if you lose
-#                       your owner access and have no Owner backup. The node
-#                       becomes unclaimed again and the next open claims it.
-#                       Setting a CLAIM_TOKEN as well is optional.
+#   RESET_OWNER         Change this value, together with a NEW CLAIM_TOKEN, to
+#                       take the node back if you lose your owner access and
+#                       have no Owner backup. A used claim token never works
+#                       again, so both values must change. A reset node never
+#                       falls back to "first visitor wins".
