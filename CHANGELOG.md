@@ -1,5 +1,59 @@
 # Changelog
 
+## 4.3.19 (offline-message data-loss fix, P0 tag proof binding, named localized alerts, Node Admin alerts)
+
+Builds on 4.3.18. Rooms, tags, NFC data, the Worker name, Durable Object
+migrations and the crypto protocol are unchanged. The 8-character offline-mail
+security rule is intentionally kept.
+
+- **Fixed an offline-message regression.** Including ourselves in the online
+  member list left `rd.alone` false after the last peer left, so a reply was
+  silently sent live into an empty room instead of being stored for later.
+  `handleClientLeft` now excludes our own client id from the check, with a
+  behavioural test that drives two people entering and one leaving through the
+  real room state machine and the composer's routing branch.
+- **Closed the P0 tag-proof bypass.** A joiner who knew a protected tag's room
+  hash could omit the tag id `t` and skip the key-possession proof. The Worker
+  now resolves the room hash back to any protected or disabled tag (via an O(1)
+  `rh:` index plus a 60-period bounded backstop) and refuses such joins with
+  `4403 tag_proof` / `4405 tag_disabled`; classic rooms and legacy tags are
+  unaffected.
+- **Alerts configured in Node Admin, no Cloudflare dashboard needed.** Owners
+  paste an https webhook link (ntfy, Bark, Discord, Slack, self-hosted ntfy)
+  into **Settings → Node Admin → Message alerts** and press **Send test
+  notification**. The server verifies the owner secret on every request and
+  accepts only public https URLs. Alerts never contain a password or message
+  plaintext. Notifications carry `content`, `text`, `body`, `message` and
+  `title` together; `ntfy.sh` gets plain text with a `Title` header.
+  Offline-message alerts have a 1-minute cooldown (was 10 minutes); tap-entry
+  alerts keep 10 minutes. `NOTIFY_WEBHOOK_URL` remains a fallback.
+- **Alerts identify the sticker and follow the owner's language.** Tags can be
+  named on creation (8 preset chips) or edited later; leaving the name blank
+  auto-numbers the sticker (`Sticker 1`, `贴纸1`, …). Saving an alert link also
+  stores the interface language, so mailbox, tap and test notifications use
+  localized wording and quotes (`Luggage — Someone left a message`,
+  `「行李箱」有人给你留了离线留言`). Legacy placeholder tags still fall back to
+  the hash prefix. All five languages state in the admin panel that alerts
+  contain only the tag name, never message text (end-to-end encrypted). Both
+  manuals clarify that the link stays on your node while notification text goes
+  to the chosen alert service.
+- **Visitor/owner split for short-password guidance.** In all five languages,
+  visitors are told to type in chat rather than switch to a new password (which
+  would open a different room the owner never reads); owners are told to
+  recreate the room with 8+ characters and rewrite the sticker. The login /
+  create-room form shows a live one-line warning under 8 characters, and the
+  password placeholder no longer says "At least 1 character".
+- **Node Admin layout fixes and online members.** The "Start here" strip is
+  now genuinely the first block in the owner tab; the `<ol>` numbering is no
+  longer duplicated; the "More options" title is inside `<summary>`; online
+  members now include yourself, labelled "(me)", with no double counting.
+- **Packaging, deployer and documentation.** Source kit top-level folder
+  restored to `nfc-tap-chat/`; `deploy.cmd` supports `CLOUDFLARE_ACCOUNT_ID` /
+  `account-id.txt` for multi-account Cloudflare logins; `site/config.js`
+  documents the "Release first, then point portableUrl" rule. MANUAL-EN gained
+  a full "Message alerts" chapter; a complete Chinese manual (`MANUAL-ZH.md`)
+  was added; the setup guide links to both.
+
 ## 4.3.18 (claim panel button works; clearer node admin)
 
 Builds on 4.3.17. Rooms, tags, NFC data, the Worker name, Durable Object

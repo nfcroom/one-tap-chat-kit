@@ -16,6 +16,9 @@ window.SITE_CONFIG = {
   // Where you host your copy of the Windows portable deployer. Leave empty to
   // hide the button. The asset name carries the version, so this points at one
   // exact release asset (a versioned name cannot use /latest/download/).
+  // HARD RULE: never point this at a Release that does not exist yet. Only
+  // change the version AFTER that Release and its nfc-tap-chat-vX.Y.Z.zip asset
+  // are live, then redeploy this setup page. Otherwise the download is 404.
   portableUrl: 'https://github.com/nfcroom/one-tap-chat-kit/releases/download/v4.3.18/nfc-tap-chat-v4.3.18.zip',
 
   // An address people can use to reach you about this node. Leave empty to

@@ -8,7 +8,7 @@
 // every request. There is no separate account system to set up, which is the
 // point: zero added friction for the buyer.
 
-import { t } from './util.i18n.js';
+import { t, getCurrentLanguage } from './util.i18n.js';
 import { escapeHTML } from './util.string.js';
 import { showAlert, showConfirm } from './util.dialog.js';
 import {
@@ -94,11 +94,16 @@ function render(body, state) {
 	body.appendChild(brandBlock(state.brand));
 	body.appendChild(tagsBlock(state.tags));
 	body.appendChild(backupBlock());
+	body.appendChild(notifyBlock(state.notifyUrl || '', state.notifyLang || getCurrentLanguage()));
 
 	const advanced = el('details', 'settings-section admin-advanced');
-	advanced.appendChild(sectionTitle(t('admin.advanced', 'More options')));
 	const summary = el('summary', 'admin-advanced-summary');
-	summary.textContent = t('admin.advanced_hint', 'Security and abuse reports — open only if you need them');
+	const titleNode = el('strong', 'admin-advanced-summary-title');
+	titleNode.textContent = t('admin.advanced', 'More options');
+	const hintNode = el('span', 'admin-advanced-summary-hint');
+	hintNode.textContent = t('admin.advanced_hint', 'Security and abuse reports — open only if you need them');
+	summary.appendChild(titleNode);
+	summary.appendChild(hintNode);
 	advanced.appendChild(summary);
 	advanced.appendChild(securityBlock(state));
 	advanced.appendChild(reportsBlock(state.reports));
@@ -224,8 +229,38 @@ function tagsBlock(tags) {
 		empty.textContent = t('admin.no_tags', 'No tags yet. Create one below.');
 		list.appendChild(empty);
 	}
-	for (const tag of tags) list.appendChild(tagRow(tag));
+	tags.forEach((tag, index) => list.appendChild(tagRow(tag, undefined, false, index + 1)));
 	wrap.appendChild(list);
+
+	const nameWrap = el('div', 'admin-tag-name-picker');
+	const nameLab = el('label', 'admin-form-label');
+	nameLab.htmlFor = 'admin-new-tag-name';
+	nameLab.textContent = t('admin.tag_name_label', 'Tag name (auto-numbered if blank, shown in alerts)');
+	const nameInput = document.createElement('input');
+	nameInput.type = 'text';
+	nameInput.id = 'admin-new-tag-name';
+	nameInput.className = 'ui-field ui-field-sm';
+	nameInput.maxLength = 40;
+	nameInput.placeholder = t('admin.default_label_named', 'Sticker {n}').replace('{n}', String(tags.length + 1));
+	nameWrap.appendChild(nameLab);
+	nameWrap.appendChild(nameInput);
+	const chips = el('div', 'admin-tag-chips');
+	const chipKeys = [
+		'admin.tag_chip_desk', 'admin.tag_chip_room', 'admin.tag_chip_table',
+		'admin.tag_chip_luggage', 'admin.tag_chip_keys', 'admin.tag_chip_parking',
+		'admin.tag_chip_pet', 'admin.tag_chip_door'
+	];
+	for (const chipKey of chipKeys) {
+		const chip = button(t(chipKey, ''), 'admin-tag-chip');
+		chip.type = 'button';
+		chip.onclick = () => { nameInput.value = chip.textContent; };
+		chips.appendChild(chip);
+	}
+	nameWrap.appendChild(chips);
+	const nameNote = el('div', 'settings-item-desc');
+	nameNote.textContent = t('admin.tag_name_note', 'Leave blank to auto-number (Sticker 1, Sticker 2…), or pick a name so alerts tell you which sticker was used.');
+	nameWrap.appendChild(nameNote);
+	wrap.appendChild(nameWrap);
 
 	const create = button(t('admin.tag_create', 'Create a tag'), 'ui-btn-primary');
 	create.onclick = async () => {
@@ -248,7 +283,8 @@ function tagsBlock(tags) {
 			const tagKey = await deriveTagKey(seed, tagId, version);
 			const res = await api('/api/admin/tag', 'POST', {
 				id: tagId,
-				label: t('admin.default_label', 'My tag'),
+				label: String(nameInput.value || '').trim().slice(0, 40) ||
+					t('admin.default_label_named', 'Sticker {n}').replace('{n}', String(tags.length + 1)),
 				mode: 'daily',
 				validDays: 1,
 				tzOffsetMinutes: -new Date().getTimezoneOffset(),
@@ -258,7 +294,8 @@ function tagsBlock(tags) {
 				proof: await deriveTagProof(tagKey, tagId, version)
 			});
 			const url = buildTagLink(tagId, tagKey, undefined, version);
-			list.appendChild(tagRow(res.tag, url, true));
+			list.appendChild(tagRow(res.tag, url, true, tags.length + 1));
+			nameInput.value = '';
 			await showAlert(
 				t('admin.tag_created', 'Tag created. Write this link to your NFC tag:') + '\n\n' + url
 			);
@@ -284,7 +321,7 @@ async function requireSeed() {
 	return false;
 }
 
-function tagRow(tag, url, isNew) {
+function tagRow(tag, url, isNew, fallbackIndex) {
 	const row = el('div', 'settings-item');
 	row.style.cssText = 'display:block;padding:10px 0;border-top:1px solid #e5e5ea;';
 
@@ -327,6 +364,17 @@ function tagRow(tag, url, isNew) {
 		box.appendChild(inputEl);
 		fieldsGrid.appendChild(box);
 	};
+
+	const labelInput = document.createElement('input');
+	labelInput.id = 'tag-label-' + tag.id;
+	labelInput.type = 'text';
+	labelInput.maxLength = 40;
+	const autoName = t('admin.default_label_named', 'Sticker {n}').replace('{n}', String(fallbackIndex || 1));
+	const legacyPlaceholder = ['my tag', '我的标签', 'mi etiqueta', 'mon étiquette', 'mein tag'];
+	labelInput.value = legacyPlaceholder.includes(String(tag.label || '').trim().toLowerCase()) ? '' : (tag.label || '');
+	labelInput.placeholder = autoName;
+	labelInput.className = 'ui-field ui-field-sm';
+	addField(t('admin.tag_name_label', 'Tag name (auto-numbered if blank, shown in alerts)'), labelInput, true);
 
 	const modeSelect = document.createElement('select');
 	modeSelect.id = 'tag-mode-' + tag.id;
@@ -378,12 +426,14 @@ function tagRow(tag, url, isNew) {
 		save.disabled = true;
 		try {
 			const res = await api('/api/admin/tag/' + encodeURIComponent(tag.id), 'PUT', {
+				label: String(labelInput.value || '').trim().slice(0, 40) || autoName,
 				mode: modeSelect.value,
 				validDays: Number(daysInput.value),
 				tzOffsetMinutes: -new Date().getTimezoneOffset(),
 				openFrom: toMinutes(fromInput.value),
 				openTo: toMinutes(toInput.value)
 			});
+			title.textContent = res.tag.label || res.tag.id;
 			detail.textContent = describeTag(res.tag);
 			save.textContent = t('admin.saved', 'Saved');
 		} catch (e) {
@@ -543,6 +593,80 @@ function backupBlock() {
 	};
 	actions.appendChild(restore);
 	actions.appendChild(file);
+	wrap.appendChild(actions);
+
+	return wrap;
+}
+
+// ---- Message alerts ---------------------------------------------------------
+// The owner can paste an https webhook link (ntfy, Bark, Discord...) right here
+// instead of editing Cloudflare environment variables. The server checks the
+// owner secret on every call and accepts https URLs only.
+
+const NOTIFY_LANGS = ['en', 'zh', 'es', 'fr', 'de'];
+
+function notifyBlock(initialUrl, initialLang) {
+	const notifyLang = NOTIFY_LANGS.includes(initialLang) ? initialLang : getCurrentLanguage();
+	const wrap = el('div', 'settings-section');
+	wrap.id = 'admin-notify-block';
+	wrap.appendChild(sectionTitle(t('admin.notify_title', 'Message alerts')));
+
+	const note = el('div', 'settings-item-desc');
+	note.textContent = t('admin.notify_desc',
+		'Get an instant alert on your phone whenever someone leaves an offline message. Paste an https webhook link from ntfy, Bark or Discord, then send a test notification. Only the node owner can set this; leave it empty to turn alerts off.');
+	wrap.appendChild(note);
+
+	const row = el('div', 'admin-form-row');
+	const input = document.createElement('input');
+	input.type = 'url';
+	input.id = 'admin-notify-url';
+	input.value = initialUrl;
+	input.placeholder = t('admin.notify_placeholder', 'https://ntfy.sh/your-topic');
+	input.maxLength = 512;
+	const lab = el('label', 'admin-form-label');
+	lab.htmlFor = input.id;
+	lab.textContent = t('admin.notify_label', 'Webhook link (https only)');
+	row.appendChild(lab);
+	row.appendChild(input);
+	wrap.appendChild(row);
+
+	const status = el('div', 'settings-item-desc admin-notify-status');
+	status.setAttribute('aria-live', 'polite');
+	wrap.appendChild(status);
+
+	const actions = el('div', 'nfc-row');
+	const save = button(t('admin.notify_save', 'Save'), 'ui-btn-primary');
+	const test = button(t('admin.notify_test', 'Send test notification'));
+	const run = async (isTest) => {
+		const url = String(input.value || '').trim();
+		const btn = isTest ? test : save;
+		btn.disabled = true;
+		status.textContent = '';
+		try {
+			const res = await api('/api/admin/notify', 'POST', isTest
+				? { url, test: true, lang: notifyLang }
+				: { url, lang: notifyLang });
+			if (isTest) {
+				status.textContent = t('admin.notify_test_ok', 'Test notification sent — check your phone.');
+			} else {
+				status.textContent = res.notifyUrl
+					? t('admin.notify_saved', 'Alert link saved.')
+					: t('admin.notify_cleared', 'Message alerts turned off.');
+			}
+		} catch (e) {
+			status.textContent = e.code === 'bad_url'
+				? t('admin.notify_bad_url', 'Enter an https:// webhook link, or leave it empty to turn alerts off.')
+				: isTest
+					? t('admin.notify_test_fail', 'Test notification could not be delivered. Check the link and try again.')
+					: t('admin.notify_failed', 'Could not save the alert link.');
+		} finally {
+			btn.disabled = false;
+		}
+	};
+	save.onclick = () => run(false);
+	test.onclick = () => run(true);
+	actions.appendChild(save);
+	actions.appendChild(test);
 	wrap.appendChild(actions);
 
 	return wrap;

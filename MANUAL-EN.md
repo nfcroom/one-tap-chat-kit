@@ -209,7 +209,11 @@ open it once on the new device. Treat that link like a password.
 
 ## 5. Create a tag and write it once
 
-In **Settings → Node administration → NFC tags**, click **Create a tag**.
+In **Settings → Node administration → NFC tags**, fill in **Tag name**
+(optional; you can tap one of the preset chips such as `Front desk` or
+`Room 301`) and click **Create a tag**. The name appears in the tag list and in
+phone alerts so you can tell your stickers apart; existing tags can be named
+later in their **Tag name** field.
 
 You get a link. The server never sees the secret half of it, but your browser
 can rebuild it at any time from the master seed — even after a new phone or a
@@ -399,23 +403,116 @@ In <https://dash.cloudflare.com> → Workers and Pages → your worker →
 | Name | Value | Effect |
 |---|---|---|
 | `ALLOWED_ROOMS` | `myroom,work` | Comma-separated room names. Anything else is refused and disconnected. Tag-derived rooms are not affected |
-| `NOTIFY_WEBHOOK_URL` | `https://api.day.app/your-key` | POSTs when someone joins any room, at most once per room every 10 minutes. Contains only the first 8 characters of the room hash — never the password, never a message |
+| `NOTIFY_WEBHOOK_URL` | `https://ntfy.sh/your-topic` | Fallback webhook for alerts. You no longer have to set this by hand — use **Node Admin → Message alerts** instead. If both are present, the admin setting wins |
 | `REPORT_WEBHOOK_URL` | `https://...` | POSTs when a visitor reports a room. Carries the room hash, a coarse caller hash and a timestamp — never message content |
 
-Redeploy or wait for the worker to pick up the new variables.
+If you do set variables here, redeploy or wait for the worker to pick them up.
 
-### Tap alerts (optional)
+### Message alerts — setup for owners (recommended)
 
-Set `NOTIFY_WEBHOOK_URL` if you want a message when someone taps your tag —
-for example a customer at the front desk while you are briefly away:
+When nobody is in the room, a visitor can leave an encrypted text note that
+stays on the node for up to 7 days. To get a **phone alert the moment a note is
+left**, you do **not** need to touch the Cloudflare dashboard:
 
-- The POST fires when a **new member joins any room**, at most **once per room
-  every 10 minutes**. A page refresh, a second visitor, and your own return
-  during that window do not send another alert.
-- The body is `{"content":"Someone tapped your NFC tag and joined room #a1b2c3d4"}`.
-- The example value is [Bark](https://bark.day.app/) for iPhone. DingTalk,
-  WeCom and Telegram expect a different JSON shape, so use a small forwarder
-  if you prefer those.
+1. Open your node in a browser on the device that claimed it, and open
+   **Settings → Node Admin → Message alerts** (the "从这里开始 / Start here"
+   strip is at the top of the admin tab).
+2. Pick a notification service and copy its **https** webhook link:
+   - **ntfy (no account, Android + iPhone + desktop — recommended):** install
+     the free [ntfy](https://ntfy.sh/) app, pick a long random topic name such
+     as `https://ntfy.sh/mytaxi-8f3k2q`, and subscribe to that topic in the app.
+   - **Bark (iPhone):** install [Bark](https://bark.day.app/), copy your
+     device's push URL (for example `https://api.day.app/YourDeviceKey`).
+   - **Discord:** in a server you own, **Server Settings → Integrations →
+     Webhooks → New Webhook**, copy the webhook URL.
+   - **Slack / self-hosted ntfy** also work with the same link because the
+     payload carries the fields they expect.
+3. Paste the link into **Webhook link (https only)** and press **Save**.
+4. Press **Send test notification**. A test alert should appear on your phone
+   within seconds. If it does not, check the link and try again — the button
+   tells you whether the server accepted the delivery.
+5. To turn alerts off later, clear the field and press **Save**.
+
+Security and privacy details: only the node owner can read or change this
+setting (the server checks your owner secret on every request); only `https://`
+links with a public hostname are accepted. **The alert link is stored only on
+your own node; the notification body is sent to the alert service you choose
+(ntfy.sh, Bark, Discord, etc.), so handle it under that service's privacy
+policy.** Alerts contain **only the sticker name** (or a short room-hash prefix
+for legacy unnamed stickers) and a generic sentence — never the room password,
+never the decrypted note text. Messages are end-to-end encrypted and the server
+cannot read them, so an alert can never include message content. Alert wording
+follows the interface language selected when you saved the link (English,
+Chinese, Spanish, French or German).
+
+To make alerts say which sticker was used, give each tag a name when you create
+it (or pick one of the preset chips), for example `Room 301` or `Luggage`.
+**Leaving the field blank auto-numbers the sticker** (`Sticker 1`, `Sticker 2`…),
+so you can still tell your stickers apart without typing a name. In English,
+alerts read `Luggage — Someone left a message` with the title
+`New message — Luggage`. Older tags with the placeholder name `My tag` fall
+back to a hash like `Someone left a message in room #a1b2c3d4` — that
+`#a1b2c3d4` is the first 8 characters of the room hash derived from that
+sticker's key and current period, so naming (or auto-numbering) the sticker is
+the readable way to tell your tags apart.
+
+Delivery cadence:
+
+- **Offline-message alerts:** at most once per room every **1 minute**, so two
+  notes left in quick succession (for example "I'm around the corner" then
+  "I moved") both reach you.
+- **Tap alerts** (someone opens a room): at most once per room every
+  **10 minutes**, so a refresh or a second visitor does not spam you.
+
+### Tap alerts and the webhook format
+
+Tap alerts fire when a **new member joins any room** — for example a customer
+at the front desk while you are briefly away. Both tap alerts and message
+alerts use the same webhook and the same JSON shape:
+
+```json
+{
+  "content": "Room 301 — Someone left a message",
+  "text": "Room 301 — Someone left a message",
+  "body": "Room 301 — Someone left a message",
+  "message": "Room 301 — Someone left a message",
+  "title": "New message — Room 301"
+}
+```
+
+For a legacy unnamed tag (or a classic room with no tag), `content` falls back to
+`Someone left a message in room #a1b2c3d4` and `title` to
+`New message left for you`. `#a1b2c3d4` is a room-hash prefix, not a sticker
+name — name your tags (or leave them blank to auto-number) in Node Admin to see
+readable names in alerts.
+
+Discord reads `content`, Slack reads `text`, Bark reads `body` and `title`,
+and self-hosted ntfy reads `message` and `title`. For `ntfy.sh` links the node
+sends plain text with a `Title` header instead of JSON. Telegram's Bot API
+requires a `chat_id`, so a bare bot URL does not work directly — use a forwarder
+if you want Telegram.
+
+### Offline messages need an 8-character password
+
+An offline note is encrypted with a key derived from the room password and
+stored for up to 7 days. With a short password (for example `12`), anyone who
+knows the room name could guess the password in seconds and decrypt the note.
+That is why leaving an offline message requires **at least 8 characters**. The
+login form warns while you type a short password (`8+ chars for offline
+messages`), though short passwords still work for live chat.
+
+**If you are a visitor:** type your message in the chat so the people currently
+in the room can see it. Do **not** leave and re-enter with a new password —
+under this protocol a different password opens a **different room**, so the
+owner in the original room would never receive your note. The owner needs to
+recreate the room with an 8+ character password to enable offline notes.
+
+**If you are the node owner:** you do not need to delete the old room. Recreate
+it with an 8+ character password and rewrite the NFC sticker(s) that point to it.
+
+**NFC tag rooms** derive a 43-character password automatically from the tag key,
+so they always satisfy this rule; buyers tapping stickers never hit it. Only
+classic rooms (`#room=&pwd=`) with a manually typed short password are affected.
 
 ---
 
@@ -471,7 +568,8 @@ operates a service is the one who answers for how it is used.
 | A file card says **Incomplete** | The sender stopped or lost connection and nothing arrived for five minutes. Ask them to send it again |
 | The room loads but is empty | The other person has not tapped yet, or they are on a different node URL |
 | Someone joined but messages never arrive | One side is on a network that blocks WebSockets (rare corporate Wi-Fi). Try mobile data |
-| No tap alert arrived | `NOTIFY_WEBHOOK_URL` is unset, the webhook service rejected the POST, or the same room was already alerted within the last 10 minutes |
+| No message or tap alert arrived | No webhook is saved under **Node Admin → Message alerts** (or `NOTIFY_WEBHOOK_URL`), the webhook service rejected the POST, or the same room was already alerted within the last 1 minute (messages) / 10 minutes (taps). Press **Send test notification** to check delivery |
+| "This room's password is too short to leave an encrypted message" | Visitor: type your message in the chat for people currently in the room; do not switch to a new password, which opens a new room the owner is not in. Owner: recreate the room with an 8+ character password and rewrite the sticker; nothing needs to be deleted. NFC tag rooms are unaffected |
 
 ---
 

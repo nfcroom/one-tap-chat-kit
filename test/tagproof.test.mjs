@@ -28,15 +28,17 @@ const admin = (r, method, path, body) => r.handleAdmin(
 	new Request('https://n.test' + path, { method, body: body === undefined ? undefined : JSON.stringify(body) }),
 	new URL('https://n.test' + path), method, path);
 let seq = 0;
-async function join(r, { tagId, version = 1, proof, dayIndex = null }) {
+async function join(r, { tagId, version = 1, proof, dayIndex = null, roomHash }) {
 	const id = 'c' + (++seq);
 	r.clients[id] = { connection: { send() {}, close() {} }, ip: '1.1.1.1', channel: null, shared: null };
-	const hash = sha256Hex(tagRoomName(tagId, dayIndex, version));
+	const hash = roomHash || sha256Hex(tagRoomName(tagId, dayIndex, version));
 	const msg = { a: 'j', p: hash, t: tagId, v: version };
 	if (dayIndex !== null) msg.i = dayIndex;
 	if (proof !== undefined) msg.x = proof;
+	// Round-trip through JSON so an omitted tag id is truly absent, as on the wire.
+	const wire = JSON.parse(JSON.stringify(msg));
 	r.denied.length = 0;
-	try { await r.handleJoinChannel(id, msg); } catch (e) { /* later steps need a real socket */ }
+	try { await r.handleJoinChannel(id, wire); } catch (e) { /* later steps need a real socket */ }
 	return { joined: !!(r.clients[id] && r.clients[id].channel), denied: r.denied.slice() };
 }
 
@@ -91,6 +93,60 @@ await test('the holder of the key joins', async () => {
 	const out = await join(r, { tagId: ID, proof: P1 });
 	assert.deepEqual(out.denied, []);
 	assert.equal(out.joined, true);
+});
+
+await test('omitting the tag id cannot bypass the proof (P0, 4.3.19)', async () => {
+	const { r } = room();
+	await admin(r, 'POST', '/api/admin/tag', { id: ID, mode: 'fixed', version: 1, proof: P1 });
+	// Knowing the derived room hash alone must not open the tag room.
+	const hash = sha256Hex(tagRoomName(ID, null, 1));
+	for (const extra of [{ roomHash: hash }, { roomHash: hash, proof: P1 }]) {
+		assert.deepEqual((await join(r, extra)).denied, [[4403, 'tag_proof']], 'fixed: ' + JSON.stringify(extra));
+	}
+	const ok = await join(r, { tagId: ID, proof: P1 });
+	assert.deepEqual(ok.denied, []);
+});
+
+await test('omitting t is also refused on a daily rotating tag, but ordinary rooms are unaffected', async () => {
+	const { r, storage } = room();
+	await admin(r, 'POST', '/api/admin/tag', { id: ID, mode: 'daily', validDays: 1, version: 1, proof: P1 });
+	const day = Math.floor(Date.now() / 86400000);
+	assert.deepEqual((await join(r, { roomHash: sha256Hex(tagRoomName(ID, day, 1)) })).denied, [[4403, 'tag_proof']], 'daily without t');
+	assert.deepEqual((await join(r, { tagId: ID, dayIndex: day, proof: P1 })).denied, [], 'daily with t and proof');
+	// A classic room name is never a tag room: omitting t must still work there.
+	await storage.put('meta:' + sha256Hex('FrontDesk'), { exists: true, closed: false });
+	assert.deepEqual((await join(r, { roomHash: sha256Hex('FrontDesk') })).denied, [], 'ordinary room');
+});
+
+await test('a disabled tag rejects its room hash even when the room already exists (4.3.19 P2)', async () => {
+	const { r, storage } = room();
+	await admin(r, 'POST', '/api/admin/tag', { id: ID, mode: 'fixed', version: 1, proof: P1 });
+	// A legitimate visitor opens the room first, so meta.exists becomes true.
+	assert.equal((await join(r, { tagId: ID, proof: P1 })).joined, true);
+	const hash = sha256Hex(tagRoomName(ID, null, 1));
+	assert.equal(storage.map.get('meta:' + hash).exists, true);
+	await admin(r, 'PUT', '/api/admin/tag/' + ID, { enabled: false });
+	assert.deepEqual((await join(r, { tagId: ID, proof: P1 })).denied, [[4405, 'tag_disabled']], 'with t');
+	assert.deepEqual((await join(r, { roomHash: hash })).denied, [[4405, 'tag_disabled']], 'without t');
+	// Re-enabling restores normal proof-checked access.
+	await admin(r, 'PUT', '/api/admin/tag/' + ID, { enabled: true });
+	assert.deepEqual((await join(r, { roomHash: hash })).denied, [[4403, 'tag_proof']]);
+	assert.equal((await join(r, { tagId: ID, proof: P1 })).joined, true);
+});
+
+await test('the rh: index resolves used room hashes in O(1) and is cleaned on delete', async () => {
+	const { r, storage } = room();
+	await admin(r, 'POST', '/api/admin/tag', { id: ID, mode: 'daily', validDays: 0, version: 1, proof: P1 });
+	const day = Math.floor(Date.now() / 86400000);
+	const today = sha256Hex(tagRoomName(ID, day, 1));
+	assert.deepEqual(storage.map.get('rh:' + today), { t: ID }, 'current hash indexed at creation');
+	const old = sha256Hex(tagRoomName(ID, day - 200, 1));
+	storage.map.set('rh:' + old, { t: ID });
+	assert.deepEqual((await join(r, { roomHash: old })).denied, [[4403, 'tag_proof']], 'indexed old hash is still protected');
+	const res = await admin(r, 'DELETE', '/api/admin/tag/' + ID);
+	assert.equal((await res.json()).ok, true);
+	assert.equal(storage.map.has('rh:' + today), false, 'index cleaned on delete');
+	assert.equal(storage.map.has('rh:' + old), false, 'old index cleaned on delete');
 });
 
 await test('tags created before 4.3.12 (no proof) still admit everyone who has the link', async () => {

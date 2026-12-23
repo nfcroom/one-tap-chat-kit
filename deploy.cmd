@@ -77,6 +77,16 @@ echo.
 
 echo [5/5] Publishing to Cloudflare
 
+rem -- Step 5a.0: optional Cloudflare account ID. If your Cloudflare login
+rem -- owns several accounts, wrangler cannot guess which one to deploy to.
+rem -- Put the account ID in account-id.txt next to deploy.cmd, or set the
+rem -- CLOUDFLARE_ACCOUNT_ID environment variable before running this script.
+set "ACCOUNT_ID_FILE=%~dp0account-id.txt"
+if not defined CLOUDFLARE_ACCOUNT_ID if exist "%ACCOUNT_ID_FILE%" (
+  for /f "usebackq tokens=*" %%A in ("%ACCOUNT_ID_FILE%") do set "CLOUDFLARE_ACCOUNT_ID=%%A"
+)
+if defined CLOUDFLARE_ACCOUNT_ID echo       Using CLOUDFLARE_ACCOUNT_ID from environment or account-id.txt
+
 rem -- Step 5a: make sure we are logged in. Checked explicitly instead of
 rem -- guessing from error text, so a cancelled login is always caught.
 call npx --yes wrangler whoami > "%DEPLOY_LOG%" 2>&1
@@ -99,6 +109,13 @@ set "CI="
 if not "%RC%"=="0" (
   findstr /I /C:"subdomain" "%DEPLOY_LOG%" >nul
   if not errorlevel 1 goto need_subdomain
+  findstr /I /C:"account" "%DEPLOY_LOG%" >nul
+  if not errorlevel 1 (
+    echo       Your Cloudflare login has multiple accounts, or no account ID was selected.
+    echo       Copy your account ID from https://dash.cloudflare.com into
+    echo       account-id.txt next to deploy.cmd, or set CLOUDFLARE_ACCOUNT_ID,
+    echo       then run deploy.cmd again.
+  )
   type "%DEPLOY_LOG%"
   goto fail
 )

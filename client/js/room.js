@@ -274,7 +274,11 @@ export function leaveOfflineMessage(rd, text) {
 		return { ok: false, msg: t('system.mail_wait', 'Still connecting — try again in a moment.') };
 	}
 	if (!rd.mailAllowed) {
-		return { ok: false, msg: t('system.mail_need_pwd', 'Nobody else is here yet. Leaving a message for later needs a room password of at least 8 characters.') };
+		// The fix is different for the two audiences: a visitor cannot recreate
+		// the room without splitting from the owner into a dead-letter room.
+		return rd.isOwner
+			? { ok: false, msg: t('system.mail_need_pwd_owner', 'Your room password is too short for encrypted offline messages (8+ characters needed). Recreate the room with a longer password and rewrite your NFC sticker — nothing needs to be deleted.') }
+			: { ok: false, msg: t('system.mail_need_pwd', 'This room\'s password is too short for encrypted offline messages. Type your message here so the people in this room can see it; the room owner needs to recreate the room with an 8+ character password to receive offline messages.') };
 	}
 	if (text.length > MAIL_MAX_CHARS) {
 		return { ok: false, msg: t('system.mail_long', 'A message left for later can be up to 1000 characters.') };
@@ -388,9 +392,15 @@ export function handleClientList(idx, list, selfId, info) {
 			handleClientLeft(idx, oldId)
 		}
 	}
-	rd.userList = list;
+	// The server's member list contains peers only (`p: live.filter(... !== member)`),
+	// so add ourselves explicitly. Otherwise the "online members" panel never shows
+	// "me", even though the header counter compensated for the missing entry.
+	rd.userList = list.slice();
+	if (selfId && !rd.userList.some(u => u.clientId === selfId)) {
+		rd.userList.push({ clientId: selfId, username: rd.myUserName || t('ui.anonymous', 'Anonymous') });
+	}
 	rd.userMap = {};
-	list.forEach(u => {
+	rd.userList.forEach(u => {
 		rd.userMap[u.clientId] = u
 	});
 	rd.myId = selfId;
@@ -464,7 +474,10 @@ export function handleClientLeft(idx, clientId) {
 	if (activeRoomIndex === idx) addSystemMsg(msg, true);
 	rd.userList = rd.userList.filter(u => u.clientId !== clientId);
 	delete rd.userMap[clientId];
-	rd.alone = rd.userList.length === 0;
+	// userList now includes ourselves, so an empty room still has one entry.
+	// Only peers count for "alone": otherwise leaving a message after the last
+	// peer leaves would silently fall through to live send into an empty room.
+	rd.alone = !(rd.userList || []).some(u => u.clientId !== rd.myId);
 	if (activeRoomIndex === idx) {
 		renderUserList(false);
 		renderMainHeader();

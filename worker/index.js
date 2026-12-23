@@ -3,7 +3,7 @@ import {
 	isString, isObject, isArray, getTime, sha256Hex, safeEqual, randomId
 } from './utils.js';
 import {
-	LIMITS, sanitizeTagInput, currentDayIndex, isDayIndexValid,
+	LIMITS, sanitizeTagInput, currentDayIndex, isDayIndexValid, validPeriods,
 	tagRoomName, isTagOpen, DEFAULT_BRAND, sanitizeBrand, perIpConnLimit
 } from './config.js';
 import { createLimiter, admit, utf8Length } from './limiter.js';
@@ -24,8 +24,89 @@ import { createLimiter, admit, utf8Length } from './limiter.js';
 //     carry metadata only, and the owner has a kill switch.
 //   - A small admin API for branding, tags, reports and the kill switch.
 
-// Tap alerts are throttled per room.
+// Tap alerts are throttled per room; offline-message alerts much less, because
+// a second note in a parking/moving-car situation must never be swallowed.
 const NOTIFY_COOLDOWN_MS = 10 * 60 * 1000;
+const MAIL_NOTIFY_COOLDOWN_MS = 60 * 1000;
+
+// One webhook payload that Discord (content), Slack (text), Bark (body/title)
+// and self-hosted ntfy (message/title) all understand. ntfy.sh is sent plain
+// text below. Never includes a password or message plaintext.
+function notifyPayload(text, title) {
+	return { content: text, text, body: text, message: text, title };
+}
+
+function parseNotifyUrl(raw) {
+	const s = String(raw == null ? '' : raw).trim();
+	if (!s) return '';
+	if (s.length > 512) return null;
+	let u;
+	try { u = new URL(s); } catch (e) { return null; }
+	if (u.protocol !== 'https:' || u.username || u.password) return null;
+	const h = u.hostname.toLowerCase();
+	if (h === 'localhost' || h.endsWith('.localhost') || h === '[::1]' ||
+		/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) ||
+		/^169\.254\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h)) return null;
+	return u.toString();
+}
+
+function isNtfyHost(u) {
+	const h = u.hostname.toLowerCase();
+	return h === 'ntfy.sh' || h.endsWith('.ntfy.sh');
+}
+
+async function sendNotify(hookUrl, text, title) {
+	const u = new URL(hookUrl);
+	const res = await fetch(hookUrl, isNtfyHost(u)
+		? { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8', Title: title }, body: text }
+		: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(notifyPayload(text, title)) });
+	return { ok: res.ok, status: res.status };
+}
+
+// Alerts follow the language the owner had selected when they saved the link.
+// Only generic text plus the sticker label; never a message password or body.
+const NOTIFY_COPY = {
+	en: {
+		mail: (l, h) => l ? `${l} — Someone left a message` : `Someone left a message in room #${h}`,
+		tap: (l, h) => l ? `${l} — Someone tapped your NFC tag` : `Someone tapped your NFC tag, room #${h}`,
+		mailTitle: (l) => l ? `New message — ${l}` : 'New message left for you',
+		tapTitle: (l) => l ? `NFC tap — ${l}` : 'Someone tapped your NFC tag',
+		test: ['Test notification — message alerts are working on your node.', 'Message alert test']
+	},
+	zh: {
+		mail: (l, h) => l ? `「${l}」有人给你留了离线留言` : `有人给你留了离线留言（房间 #${h}）`,
+		tap: (l, h) => l ? `「${l}」有人碰了你的 NFC 贴纸` : `有人碰了你的 NFC 贴纸（房间 #${h}）`,
+		mailTitle: (l) => l ? `新留言 — ${l}` : '你有新的离线留言',
+		tapTitle: (l) => l ? `NFC 触碰 — ${l}` : '有人碰了你的 NFC 贴纸',
+		test: ['测试通知：留言提醒已配置成功。', '留言提醒测试']
+	},
+	es: {
+		mail: (l, h) => l ? `${l} — Alguien dejó un mensaje` : `Alguien dejó un mensaje en la sala #${h}`,
+		tap: (l, h) => l ? `${l} — Alguien tocó tu etiqueta NFC` : `Alguien tocó tu etiqueta NFC, sala #${h}`,
+		mailTitle: (l) => l ? `Nuevo mensaje — ${l}` : 'Nuevo mensaje recibido',
+		tapTitle: (l) => l ? `Toque NFC — ${l}` : 'Alguien tocó tu etiqueta NFC',
+		test: ['Notificación de prueba: los avisos de mensajes funcionan en tu nodo.', 'Prueba de aviso de mensajes']
+	},
+	fr: {
+		mail: (l, h) => l ? `${l} — Quelqu'un a laissé un message` : `Quelqu'un a laissé un message dans le salon #${h}`,
+		tap: (l, h) => l ? `${l} — Quelqu'un a touché votre tag NFC` : `Quelqu'un a touché votre tag NFC, salon #${h}`,
+		mailTitle: (l) => l ? `Nouveau message — ${l}` : 'Nouveau message pour vous',
+		tapTitle: (l) => l ? `Toucher NFC — ${l}` : "Quelqu'un a touché votre tag NFC",
+		test: ["Notification de test : les alertes de messages fonctionnent sur votre nœud.", "Test d'alerte de message"]
+	},
+	de: {
+		mail: (l, h) => l ? `${l} — Jemand hat eine Nachricht hinterlassen` : `Jemand hat eine Nachricht im Raum #${h} hinterlassen`,
+		tap: (l, h) => l ? `${l} — Jemand hat Ihr NFC-Tag berührt` : `Jemand hat Ihr NFC-Tag berührt, Raum #${h}`,
+		mailTitle: (l) => l ? `Neue Nachricht — ${l}` : 'Neue Nachricht für Sie',
+		tapTitle: (l) => l ? `NFC-Tag — ${l}` : 'Jemand hat Ihr NFC-Tag berührt',
+		test: ['Testbenachrichtigung: Nachrichtenmeldungen funktionieren auf Ihrem Knoten.', 'Test einer Nachrichtenmeldung']
+	}
+};
+
+function resolveNotifyCopy(node, env) {
+	const chosen = (node && node.notifyLang) || (env && env.NOTIFY_LANG) || 'en';
+	return NOTIFY_COPY[chosen] || NOTIFY_COPY.en;
+}
 
 // Abuse limits. A node is single-tenant and small, so these are generous for
 // real use but stop a stranger from burning the free Cloudflare quota.
@@ -50,6 +131,65 @@ function applyTagProof(tag, existing, body) {
 		delete tag.proofHash;                         // new key without a proof: back to the legacy check
 	}
 	return tag;
+}
+
+// How many past rotation periods the room-hash backstop checks per tag. The
+// `rh:` index below makes hashes that were actually used in a tag join O(1) to
+// resolve; this bounded scan only covers freshly derived, never-used hashes.
+// Capping at 60 keeps even 10 permanent rotating tags under 600 hashes/request,
+// far from the free Worker's 10 ms CPU limit.
+const ROOMHASH_LOOKBACK_MAX = 60;
+
+function tagRoomHashes(tag, nowMs, maxCount = ROOMHASH_LOOKBACK_MAX) {
+	const version = Number(tag.version) || 1;
+	if (tag.mode === 'fixed') return [sha256Hex(tagRoomName(tag.id, null, version))];
+	const current = currentDayIndex(tag, nowMs);
+	if (current === null || current < 0) return [];
+	const validDays = Number(tag.validDays) || 0;
+	// validDays=0 means no expiry; cap the lookback so a join stays cheap.
+	const count = Math.max(1, Math.min(
+		validDays > 0 ? validPeriods(tag, validDays) : ROOMHASH_LOOKBACK_MAX,
+		ROOMHASH_LOOKBACK_MAX,
+		maxCount
+	));
+	const out = [];
+	for (let d = current; d >= Math.max(0, current - count + 1); d--) {
+		out.push(sha256Hex(tagRoomName(tag.id, d, version)));
+	}
+	return out;
+}
+
+// Remember the current room hash of a tag when it is created or reset, so a
+// joiner who omits `t` can be resolved without scanning any hashes.
+async function rememberTagRoom(storage, tag) {
+	if (!tag || !tag.id) return;
+	const hashes = tagRoomHashes(tag, Date.now(), 1);
+	if (hashes[0]) await storage.put('rh:' + hashes[0], { t: tag.id });
+}
+
+// Find a tag whose room hash matches the channel a joiner asked for. The join
+// message normally carries `t` (the tag id), but a caller who knows only the
+// room hash could otherwise omit `t` and skip the tag's key-possession proof.
+// Binding the hash back to the tag on the server closes that hole. Disabled
+// tags are checked too: disabling a sticker must reject its rooms, not make
+// them fall through to the ordinary-room path.
+async function findProtectedTagByRoomHash(storage, roomHash) {
+	const indexed = await storage.get('rh:' + roomHash);
+	if (indexed && indexed.t) {
+		const tag = await storage.get('tag:' + indexed.t);
+		// Legacy tags without a proof still admit everyone while enabled; a
+		// disabled tag is always refused.
+		if (tag && (tag.proofHash || !tag.enabled)) return { tag, disabled: !tag.enabled };
+	}
+	const tags = await storage.list({ prefix: 'tag:' });
+	const now = Date.now();
+	for (const [, tag] of tags) {
+		if (!tag || (!tag.proofHash && tag.enabled !== false)) continue;
+		if (tagRoomHashes(tag, now).includes(roomHash)) {
+			return { tag, disabled: !tag.enabled };
+		}
+	}
+	return null;
 }
 
 const MAX_CONN_TOTAL = 300;
@@ -510,11 +650,40 @@ export class ChatRoom {
 			return json({
 				ok: true,
 				node: { claimed: !!node.ownerHash, disabled: !!node.disabled, allowPlainReports: !!node.allowPlainReports },
+				notifyUrl: node.notifyUrl || '',
+				notifyLang: node.notifyLang || 'en',
 				brand,
 				tags,
 				reports,
 				serverKeyFingerprint: await this.keyFingerprint()
 			});
+		}
+
+		// Owner-only message alert webhook. Stored on the node so the buyer never
+		// has to type into the Cloudflare dashboard. Test sends the same payload
+		// as a real alert so they can confirm delivery on their phone.
+		if (path === '/api/admin/notify' && method === 'POST') {
+			const body = await readJson(request);
+			const isTest = !!(body && body.test);
+			const node = await this.loadNode();
+			const raw = body && Object.prototype.hasOwnProperty.call(body, 'url') ? body.url : node.notifyUrl;
+			const url = parseNotifyUrl(raw);
+			if (url === null) return json({ ok: false, error: 'bad_url' }, 400);
+			const lang = body && NOTIFY_COPY[body.lang] ? body.lang
+				: (NOTIFY_COPY[node.notifyLang] ? node.notifyLang : 'en');
+			node.notifyUrl = url;
+			node.notifyLang = lang;
+			await this.state.storage.put('node', node);
+			if (!isTest) return json({ ok: true, notifyUrl: url, notifyLang: lang });
+			if (!url) return json({ ok: false, error: 'bad_url' }, 400);
+			try {
+				const sent = await sendNotify(url, NOTIFY_COPY[lang].test[0], NOTIFY_COPY[lang].test[1]);
+				if (!sent.ok) return json({ ok: false, error: 'test_failed', status: sent.status }, 502);
+				return json({ ok: true, notifyUrl: url, notifyLang: lang, delivered: true });
+			} catch (e) {
+				logEvent('notify-test', e, 'error');
+				return json({ ok: false, error: 'test_failed' }, 502);
+			}
 		}
 
 		if (path === '/api/admin/brand' && method === 'POST') {
@@ -537,6 +706,7 @@ export class ChatRoom {
 			tag.createdAt = Date.now();
 			applyTagProof(tag, null, body);
 			await this.state.storage.put('tag:' + tag.id, tag);
+			await rememberTagRoom(this.state.storage, tag);
 			return json({ ok: true, tag: adminTagView(tag) });
 		}
 
@@ -550,10 +720,16 @@ export class ChatRoom {
 			tag.createdAt = existing.createdAt;
 			applyTagProof(tag, existing, body);
 			await this.state.storage.put('tag:' + tag.id, tag);
+			await rememberTagRoom(this.state.storage, tag);
 			return json({ ok: true, tag: adminTagView(tag) });
 		}
 		if (tagUpdate && method === 'DELETE') {
-			await this.state.storage.delete('tag:' + tagUpdate[1]);
+			const id = tagUpdate[1];
+			await this.state.storage.delete('tag:' + id);
+			const indexed = await this.state.storage.list({ prefix: 'rh:' });
+			const stale = [];
+			for (const [key, v] of indexed) if (v && v.t === id) stale.push(key);
+			if (stale.length) await this.state.storage.delete(stale);
 			return json({ ok: true });
 		}
 		const tagReset = path.match(/^\/api\/admin\/tag\/([A-Za-z0-9_-]{6,24})\/reset$/);
@@ -566,6 +742,7 @@ export class ChatRoom {
 			});
 			applyTagProof(tag, existing, body);
 			await this.state.storage.put('tag:' + tag.id, tag);
+			await rememberTagRoom(this.state.storage, tag);
 			return json({ ok: true, tag: adminTagView(tag) });
 		}
 
@@ -1190,6 +1367,19 @@ export class ChatRoom {
 				this.denyJoin(clientId, 4407, 'tag_closed_hours');
 				return;
 			}
+		} else {
+			// Even without `t`, the room hash may belong to a protected (or
+			// disabled) tag. Refuse rather than letting a caller skip the proof
+			// or reuse a revoked sticker by dropping t.
+			const hidden = await findProtectedTagByRoomHash(this.state.storage, roomHash);
+			if (!this.clients[clientId]) return;
+			if (hidden) {
+				clearJoining();
+				logEvent('join-tag-room-hash', String(hidden.tag.id).slice(0, 8), 'info');
+				this.denyJoin(clientId, hidden.disabled ? 4405 : 4403,
+					hidden.disabled ? 'tag_disabled' : 'tag_proof');
+				return;
+			}
 		}
 
 		if (this.allowedRoomHashes && !this.allowedRoomHashes.has(roomHash)) {
@@ -1259,6 +1449,7 @@ export class ChatRoom {
 
 			meta.emptySince = null;
 			await this.saveMeta(channel, meta);
+			if (tag) await this.state.storage.put('rh:' + roomHash, { t: tag.id });
 			if (!this.clients[clientId]) return;
 
 			const wasEmpty = live.length === 0;
@@ -1277,7 +1468,7 @@ export class ChatRoom {
 
 			clearJoining();
 			this.broadcastMemberList(channel);
-			this.notifyRoomEntry(channel);
+			this.notifyRoomEntry(channel, client.tagId).catch(() => null);
 			await this.deliverMailbox(clientId);
 		} catch (error) {
 			clearJoining();
@@ -1630,7 +1821,7 @@ export class ChatRoom {
 		const id = String(now).padStart(14, '0') + '-' + generateClientId().slice(0, 8);
 		await this.state.storage.put('mb:' + channel + ':' + id, { id, d: client.deviceId || '', m: d.m, ts: now });
 		reply(true, null, id);
-		this.notifyMailbox(channel);
+		this.notifyMailbox(channel, client.tagId).catch(() => null);
 	}
 
 	async deliverMailbox(clientId) {
@@ -1671,37 +1862,55 @@ export class ChatRoom {
 	// Only room-hash prefixes and metadata are ever sent. Never a password,
 	// never message content.
 
-	notifyMailbox(channel) {
-		const hookUrl = this.env && this.env.NOTIFY_WEBHOOK_URL;
+	async resolveNotify() {
+		let node = null;
+		try { node = await this.state.storage.get('node'); } catch (e) { /* fall back to env */ }
+		const env = this.env || {};
+		const url = (node && node.notifyUrl) || String(env.NOTIFY_WEBHOOK_URL || env.MAIL_WEBHOOK_URL || '').trim();
+		return { url, copy: resolveNotifyCopy(node, env) };
+	}
+
+	async tagLabel(tagId) {
+		if (!tagId) return '';
+		const tag = await this.loadTag(tagId);
+		const label = String((tag && tag.label) || '').trim().slice(0, 40);
+		// Older tags were created with a generic placeholder label. Treat it as
+		// unnamed so the alert falls back to the identifying room hash.
+		if (['my tag', '我的标签', 'mi etiqueta', 'mon étiquette', 'mein tag'].includes(label.toLowerCase())) return '';
+		return label;
+	}
+
+	async notifyMailbox(channel, tagId) {
+		const { url: hookUrl, copy } = await this.resolveNotify();
 		if (!hookUrl) return;
 		const key = 'm:' + channel;
 		const now = Date.now();
-		if (now - (this.lastNotifyAt[key] || 0) < NOTIFY_COOLDOWN_MS) return;
+		if (now - (this.lastNotifyAt[key] || 0) < MAIL_NOTIFY_COOLDOWN_MS) return;
 		this.lastNotifyAt[key] = now;
+		const label = await this.tagLabel(tagId);
+		const short = String(channel).slice(0, 8);
+		const text = copy.mail(label, short);
+		const title = copy.mailTitle(label);
 		try {
-			const task = fetch(hookUrl, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ content: `Someone left a message in room #${String(channel).slice(0, 8)}` })
-			}).catch(() => null);
+			const task = sendNotify(hookUrl, text, title).catch((e) => logEvent('notify-mailbox', e, 'error'));
 			if (this.state && typeof this.state.waitUntil === 'function') this.state.waitUntil(task);
 		} catch (error) {
 			logEvent('notify-mailbox', error, 'error');
 		}
 	}
 
-	notifyRoomEntry(channel) {
-		const hookUrl = this.env && this.env.NOTIFY_WEBHOOK_URL;
+	async notifyRoomEntry(channel, tagId) {
+		const { url: hookUrl, copy } = await this.resolveNotify();
 		if (!hookUrl) return;
 		const now = Date.now();
 		if (now - (this.lastNotifyAt[channel] || 0) < NOTIFY_COOLDOWN_MS) return;
 		this.lastNotifyAt[channel] = now;
+		const label = await this.tagLabel(tagId);
+		const short = String(channel).slice(0, 8);
+		const text = copy.tap(label, short);
+		const title = copy.tapTitle(label);
 		try {
-			const task = fetch(hookUrl, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ content: `Someone tapped your NFC tag and joined room #${String(channel).slice(0, 8)}` })
-			}).catch(() => null);
+			const task = sendNotify(hookUrl, text, title).catch((e) => logEvent('notify-room-entry', e, 'error'));
 			if (this.state && typeof this.state.waitUntil === 'function') this.state.waitUntil(task);
 		} catch (error) {
 			logEvent('notify-room-entry', error, 'error');

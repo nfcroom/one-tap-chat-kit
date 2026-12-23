@@ -279,8 +279,6 @@ function setupSettingsPanel(options = {}) {
 		</div>
 		</div>
 		${isOwner ? `<div class="settings-pane" id="settings-pane-admin" role="tabpanel" aria-labelledby="settings-tab-admin" ${initialTab !== 'admin' ? 'hidden' : ''}>` : ''}
-		${isOwner ? nfcSettingsSectionHtml() : ''}
-
 		${isOwner && activeRoom ? `
 		<div class="settings-section">
 			<div class="settings-section-title">${t('settings.room_controls', 'Room controls (owner)')}</div>
@@ -311,6 +309,7 @@ function setupSettingsPanel(options = {}) {
 		</div>` : ''}
 
 		${isOwner ? adminSectionHtml() : ''}
+		${isOwner ? nfcSettingsSectionHtml() : ''}
 		${isOwner ? '</div>' : ''}
 		<div class="brand-legal-bar settings-legal-footer" id="settings-legal-bar"></div>
 	`;	const notifyCheckbox = $('#settings-notify', settingsContent);

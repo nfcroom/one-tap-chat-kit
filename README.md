@@ -44,7 +44,12 @@ Brand-new Cloudflare account? Cloudflare asks you to pick a free `workers.dev`
 name once. Pick anything, then continue.
 
 Full step-by-step instructions and a troubleshooting table:
-[MANUAL-EN.md](MANUAL-EN.md).
+[MANUAL-EN.md](MANUAL-EN.md) · [中文说明书（含留言提醒配置）](MANUAL-ZH.md).
+
+Want a phone alert whenever someone leaves an offline message? Open
+**Settings → Node Admin → Message alerts**, paste an https link from ntfy, Bark
+or Discord, and press **Send test notification** — no Cloudflare dashboard
+editing needed. See the "Message alerts" chapter in either manual.
 
 Prefer not to use GitHub? A Windows portable deployer (no Node install) is
 available: unzip it and double-click `deploy.cmd`.

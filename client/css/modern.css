@@ -739,6 +739,17 @@ body {
 
 .input-group input[type="password"] { padding-right: 76px; }
 
+/* Shown while the typed room password is shorter than the offline-mail minimum. */
+.input-group .pwd-hint {
+	margin-top: 8px;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--color-warn-soft, #fff7e6);
+	color: var(--color-warn-ink, #9a5b00);
+	font-size: 12px;
+	line-height: 1.5;
+}
+
 .login-modal-card {
 	border: 1px solid var(--color-separator);
 	border-radius: var(--radius-card);

@@ -183,16 +183,16 @@ jobs:
         run: |
           set -e
           rm -rf source
-          mkdir -p source/app
-          git ls-files -z | tar --null -T - -cf - | tar -xf - -C source/app
+          mkdir -p source/nfc-tap-chat
+          git ls-files -z | tar --null -T - -cf - | tar -xf - -C source/nfc-tap-chat
           cd source
-          zip -qr "../$SOURCE_ASSET" app
+          zip -qr "../$SOURCE_ASSET" nfc-tap-chat
           cd ..
           unzip -tq "$SOURCE_ASSET"
           top=$(unzip -l "$SOURCE_ASSET" | awk 'NR>3 {print $4}' | cut -d/ -f1 | grep -v '^$' | sort -u)
-          test "$top" = "app" || { echo "unexpected source top level: $top"; exit 1; }
-          unzip -p "$SOURCE_ASSET" app/client/js/util.dialog.js | grep -q 'app-dialog-overlay'
-          unzip -p "$SOURCE_ASSET" app/client/public/avatars/README.md | grep -q 'AI-generated sample portraits'
+          test "$top" = "nfc-tap-chat" || { echo "unexpected source top level: $top"; exit 1; }
+          unzip -p "$SOURCE_ASSET" nfc-tap-chat/client/js/util.dialog.js | grep -q 'app-dialog-overlay'
+          unzip -p "$SOURCE_ASSET" nfc-tap-chat/client/public/avatars/README.md | grep -q 'AI-generated sample portraits'
           echo "source entries: $(unzip -l "$SOURCE_ASSET" | tail -1 | awk '{print $2}')"
           echo "source size:    $(stat -c%s "$SOURCE_ASSET") bytes"
 

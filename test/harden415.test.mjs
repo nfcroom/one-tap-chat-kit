@@ -52,10 +52,17 @@ await test('one repository name: config, workflow upstream and both workflow gat
 	assert.ok(wf.includes("github.repository == '" + repo + "'"), 'workflow repository gate');
 	assert.ok(read('test/v42.test.mjs').includes(repo.split('/')[0] + '\\/' + repo.split('/')[1]), 'v42 gate test');
 	const version = JSON.parse(read('package.json')).version;
-	assert.equal(
-		(cfg.match(/portableUrl:\s*'([^']+)'/) || [])[1],
-		`https://github.com/${repo}/releases/download/v${version}/nfc-tap-chat-v${version}.zip`
-	);
+	const link = (cfg.match(/portableUrl:\s*'([^']+)'/) || [])[1] || '';
+	// A Release must exist before config.js points at it. Never require the link
+	// to match the in-development package.json version — doing so caused three
+	// 404s on the live setup page. It must be a well-formed asset of this repo
+	// for a version that is not in the future.
+	const m = link.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\/download\/v(\d+\.\d+\.\d+)\/nfc-tap-chat-v(\d+\.\d+\.\d+)\.zip$/);
+	assert.ok(m, 'portableUrl must be a versioned nfc-tap-chat asset URL: ' + link);
+	assert.equal(m[1] + '/' + m[2], repo, 'portableUrl repository');
+	assert.equal(m[3], m[4], 'portableUrl tag and asset version must match');
+	const cmp = (a, b) => a.split('.').map(Number).reduce((acc, n, i) => acc * 1000 + n, 0) <= b.split('.').map(Number).reduce((acc, n, i) => acc * 1000 + n, 0);
+	assert.ok(cmp(m[3], version), 'portableUrl must not point to a future version: ' + m[3] + ' > ' + version);
 });
 
 await test('the setup page never prints the repository name; the note only explains the copy', () => {

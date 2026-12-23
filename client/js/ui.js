@@ -473,11 +473,31 @@ export function generateLoginForm(isModal = false) {
 		</div>
 		<div class="input-group">
 			<label class="field-label" for="password${idPrefix}">${t('ui.node_password', 'Room Password')} <span class="optional">${t('ui.optional', '(optional)')}</span></label>
-			<input id="password${idPrefix}" type="password" autocomplete="${isModal ? 'off' : 'current-password'}" minlength="1" maxlength="15" placeholder="${t('ui.ph_password', 'At least 1 character')}">
+			<input id="password${idPrefix}" type="password" autocomplete="${isModal ? 'off' : 'current-password'}" minlength="1" maxlength="15" placeholder="${t('ui.ph_password', '8+ chars for offline messages')}">
 			<button type="button" class="pwd-random" title="${t('ui.random_pwd_title', 'Generate a random password')}">${t('ui.random_pwd', 'Random')}</button>
+			<div class="pwd-hint" hidden></div>
 		</div>
 		<button type="submit" class="login-btn">${t('ui.enter', 'Enter room')}</button>
 	`;
+}
+
+// Offline messages stay encrypted for 7 days and their key comes from the room
+// password, so a short password would be trivial to brute-force. Warn while the
+// buyer is typing instead of only after they try to leave a message.
+const MAILBOX_MIN_PASSWORD = 8;
+
+export function updatePwdHint(input) {
+	const group = input && input.closest ? input.closest('.input-group') : null;
+	const hint = group && group.querySelector('.pwd-hint');
+	if (!hint) return;
+	const len = String(input.value || '').trim().length;
+	if (len > 0 && len < MAILBOX_MIN_PASSWORD) {
+		hint.textContent = t('ui.pwd_short_warn', 'Under 8 chars: live chat only, no offline messages.');
+		hint.hidden = false;
+	} else {
+		hint.textContent = '';
+		hint.hidden = true;
+	}
 }
 export function openLoginModal() {
 	const modal = document.createElement('div');
@@ -565,6 +585,7 @@ export function autofillRoomPwd(formPrefix = '') {
 				// Make the text invisible but keep the label floating behavior
 				pwdInput.style.color = 'transparent';
 			}
+			updatePwdHint(pwdInput);
 		}
 	}
 	
@@ -606,14 +627,19 @@ export function initLoginForm() {
 			input.value = randomPassword(10);
 			input.dispatchEvent(new Event('input', { bubbles: true }));
 		});
+		document.addEventListener('input', (event) => {
+			const input = event.target;
+			if (input && input.matches && input.matches('.input-group input[type="password"]')) updatePwdHint(input);
+		});
 	}
 
 	const loginFormContainer = document.getElementById('login-form');
 	if (loginFormContainer && loginFormContainer.children.length === 0) {
 		// 只有当登录表单为空时才初始化
 		// Only initialize if login form is empty
-		loginFormContainer.innerHTML = generateLoginForm(false);
-	}
+	loginFormContainer.innerHTML = generateLoginForm(false);
+}
+	document.querySelectorAll('.input-group input[type="password"]').forEach(updatePwdHint);
 	
 	// 为登录页面添加class，用于手机适配
 	// Add class to login page for mobile adaptation
@@ -629,6 +655,7 @@ window.addEventListener('languageChange', () => {
 	
 	// Refresh chat input placeholder
 	updateChatInputStyle();
+	document.querySelectorAll('.input-group input[type="password"]').forEach(updatePwdHint);
 });
 
 // Listen for regenerate login form event
@@ -638,6 +665,7 @@ window.addEventListener('regenerateLoginForm', () => {
 	if (loginFormContainer) {
 		loginFormContainer.innerHTML = generateLoginForm(false);
 	}
+	document.querySelectorAll('.input-group input[type="password"]').forEach(updatePwdHint);
 });
 
 // 初始化翻转卡片功能
