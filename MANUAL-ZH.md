@@ -198,7 +198,8 @@ https://your-node.your-subdomain.workers.dev/#b=b1.xxxxxxxx
    - **ntfy（免注册，安卓 / iPhone / 桌面都支持，推荐）：** 安装免费 App [ntfy](https://ntfy.sh/)，给自己取一个别人猜不到的长主题，例如 `https://ntfy.sh/mytaxi-8f3k2q`，在 App 里订阅同一个主题。
    - **Bark（iPhone）：** 安装 [Bark](https://bark.day.app/)，复制设备页面上的推送地址，形如 `https://api.day.app/YourDeviceKey`。
    - **Discord：** 进入你自己的服务器 → **服务器设置 → 集成 → Webhook → 新建 Webhook**，复制 Webhook 网址。
-   - **Slack、自建 ntfy** 也兼容同一套格式，直接粘贴对应网址即可。
+   - **Slack：** 粘贴 Incoming Webhook 网址即可。
+   - **自建 ntfy：** 粘贴你的 `https://<你的域名>/<主题>` 网址。若域名里不含 `ntfy`（例如 `https://alerts.example.com/mytaxi-8f3k2q`），请在末尾加 `?format=ntfy`（已有参数则用 `&format=ntfy`），让节点按 ntfy 的纯文本格式发送。
 3. 把链接粘贴到 **提醒链接（仅允许 https）** 输入框，点 **保存**。
 4. 点 **发送测试通知**。几秒内手机应收到一条测试消息；如果没收到，按输入框下方的提示检查链接后再重试。这个按钮会直接告诉你服务器有没有成功把通知送出去。
 5. 以后想关闭提醒：清空输入框再点 **保存**。
@@ -232,7 +233,7 @@ https://your-node.your-subdomain.workers.dev/#b=b1.xxxxxxxx
 
 未命名的旧贴纸或没有关联贴纸的经典房间，`content` 会退回 `Someone left a message in room #a1b2c3d4`，`title` 退回 `New message left for you`（中文为 `有人给你留了离线留言（房间 #a1b2c3d4）` / `你有新的离线留言`）。`#a1b2c3d4` 是房间哈希的前 8 位，不是贴纸名；在节点管理里给标签命名（或留空自动编号）后，提醒里就会直接显示名字。
 
-Discord 读 `content`，Slack 读 `text`，Bark 读 `body` 与 `title`，自建 ntfy 读 `message` 与 `title`；对 `ntfy.sh` 的链接，节点会**单独按纯文本**发送并带 `Title` 请求头，以匹配 ntfy 的纯文本接口。
+Discord 读 `content`，Slack 读 `text`，Bark 读 `body` 与 `title`。**ntfy 的发布接口是向主题地址 `POST /<主题>` 发送纯文本正文，标题走 `Title` 请求头；往该地址发 JSON 会被当作纯文本原样显示，并不会解析出 `message` / `title`。** 因此节点对 `ntfy.sh`、域名含 `ntfy` 的自建服务，以及显式带 `format=ntfy` 参数的链接，一律按纯文本 + `Title` 头发送，保证手机通知显示正常文字。
 
 Telegram Bot API 必须额外带 `chat_id`，因此直接填 Bot 网址不能工作，需要中转服务。
 

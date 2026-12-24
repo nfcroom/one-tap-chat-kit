@@ -1,5 +1,30 @@
 # Changelog
 
+## 4.3.21-2 (self join/leave noise fix, password hint alignment, self-hosted ntfy text)
+
+Builds on 4.3.19. Rooms, tags, NFC data, the Worker name, Durable Object
+migrations, the crypto protocol and the 8-character offline-mail rule are
+unchanged.
+
+- **No more "you left the conversation".** Including ourselves in the online
+  member list made the next member-list diff report our own client id as a
+  departure, and a username event for ourselves could report a join or clear
+  `rd.alone`. `handleClientList`, `handleClientLeft` and `handleClientSecured`
+  now ignore self events, with two new behavioural tests and a 390px browser
+  regression check.
+- **Short-password hint no longer moves the random-password button.** The live
+  hint is now a sibling of `.input-group` inside `.pwd-field` instead of a
+  child, so the random button stays centred in the password field.
+- **Self-hosted ntfy gets plain text.** `isNtfyWebhook` detects `ntfy.sh`,
+  hostnames containing `ntfy` and an explicit `?format=ntfy`, sending plain
+  text with a `Title` header; both manuals and the notification test were
+  updated to match the upstream ntfy server.
+- **Clearer dead-mailbox guidance and engineering tidy-up.** A new five-language
+  `system.mail_need_pwd_alone` message tells a lone visitor that nobody is in
+  the room and the message cannot be delivered; `MAILBOX_MIN_PASSWORD` has a
+  single source of truth; `.gitattributes` enforces LF in the git tree while
+  keeping `deploy.cmd` pure CRLF.
+
 ## 4.3.19 (offline-message data-loss fix, P0 tag proof binding, named localized alerts, Node Admin alerts)
 
 Builds on 4.3.18. Rooms, tags, NFC data, the Worker name, Durable Object

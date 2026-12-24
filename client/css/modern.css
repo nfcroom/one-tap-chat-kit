@@ -739,8 +739,12 @@ body {
 
 .input-group input[type="password"] { padding-right: 76px; }
 
-/* Shown while the typed room password is shorter than the offline-mail minimum. */
-.input-group .pwd-hint {
+/* Shown while the typed room password is shorter than the offline-mail minimum.
+   It sits outside .input-group so the .pwd-random bottom-anchored button never
+   shifts down when the warning appears. */
+.pwd-field { margin-bottom: 18px; }
+.pwd-field .input-group { margin-bottom: 0; }
+.pwd-field .pwd-hint {
 	margin-top: 8px;
 	padding: 8px 10px;
 	border-radius: 8px;

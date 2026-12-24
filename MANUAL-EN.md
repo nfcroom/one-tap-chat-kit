@@ -425,8 +425,12 @@ left**, you do **not** need to touch the Cloudflare dashboard:
      device's push URL (for example `https://api.day.app/YourDeviceKey`).
    - **Discord:** in a server you own, **Server Settings → Integrations →
      Webhooks → New Webhook**, copy the webhook URL.
-   - **Slack / self-hosted ntfy** also work with the same link because the
-     payload carries the fields they expect.
+   - **Slack:** paste its Incoming Webhook URL.
+   - **Self-hosted ntfy:** paste your `https://<your-host>/<topic>` URL. If the
+     hostname does not contain `ntfy` (for example
+     `https://alerts.example.com/mytaxi-8f3k2q`), append `?format=ntfy`
+     (`&format=ntfy` if the URL already has query parameters) so the node uses
+     ntfy's plain-text publish format.
 3. Paste the link into **Webhook link (https only)** and press **Save**.
 4. Press **Send test notification**. A test alert should appear on your phone
    within seconds. If it does not, check the link and try again — the button
@@ -486,11 +490,14 @@ For a legacy unnamed tag (or a classic room with no tag), `content` falls back t
 name — name your tags (or leave them blank to auto-number) in Node Admin to see
 readable names in alerts.
 
-Discord reads `content`, Slack reads `text`, Bark reads `body` and `title`,
-and self-hosted ntfy reads `message` and `title`. For `ntfy.sh` links the node
-sends plain text with a `Title` header instead of JSON. Telegram's Bot API
-requires a `chat_id`, so a bare bot URL does not work directly — use a forwarder
-if you want Telegram.
+Discord reads `content`, Slack reads `text`, and Bark reads `body` and `title`.
+**ntfy's publish API posts plain text to `POST /<topic>` with the title in a
+`Title` header; sending JSON to `/<topic>` shows the raw JSON as the message
+text rather than parsing `message` / `title`.** The node therefore sends plain
+text plus a `Title` header for `ntfy.sh`, for self-hosted hostnames containing
+`ntfy`, and for any URL with `format=ntfy`. Telegram's Bot API requires a
+`chat_id`, so a bare bot URL does not work directly — use a forwarder if you
+want Telegram.
 
 ### Offline messages need an 8-character password
 

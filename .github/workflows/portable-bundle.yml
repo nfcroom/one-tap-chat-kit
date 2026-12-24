@@ -78,7 +78,7 @@ jobs:
           # documented release disagree.
           head -5 CHANGELOG.md | grep -Eq "^## ${VERSION//./\\.}( |$)" \
             || { echo "CHANGELOG top section must be $VERSION (from package.json)."; exit 1; }
-          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "package.json version is not x.y.z: $VERSION"; exit 1; }
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "package.json version is not x.y.z[-suffix]: $VERSION"; exit 1; }
           LOCK=$(node -p "require('./package-lock.json').version")
           test "$LOCK" = "$VERSION" || { echo "package-lock.json ($LOCK) does not match package.json ($VERSION)"; exit 1; }
           LOCKPKG=$(node -p "require('./package-lock.json').packages[''].version")

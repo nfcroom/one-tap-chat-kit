@@ -74,10 +74,10 @@ await test('advanced <details> has its title inside <summary>, not as a separate
 await test('the 8-character explanation, owner/visitor split and short form warning exist in all five languages', () => {
 	const i18n = read('client/js/util.i18n.js');
 	const vals = (k) => [...i18n.matchAll(new RegExp("'" + k + "':\\s*'(.*)'\\s*,?\\s*$", 'gm'))].map(m => m[1]);
-	for (const k of ['system.mail_need_pwd', 'system.mail_need_pwd_owner', 'ui.pwd_short_warn', 'ui.ph_password']) {
+	for (const k of ['system.mail_need_pwd', 'system.mail_need_pwd_alone', 'system.mail_need_pwd_owner', 'ui.pwd_short_warn', 'ui.ph_password']) {
 		assert.equal(vals(k).length, 5, k + ' must exist in 5 languages');
 	}
-	for (const k of ['system.mail_need_pwd_owner', 'ui.pwd_short_warn', 'ui.ph_password']) {
+	for (const k of ['system.mail_need_pwd_alone', 'system.mail_need_pwd_owner', 'ui.pwd_short_warn', 'ui.ph_password']) {
 		for (const v of vals(k)) assert.match(v, /8/, k + ' must state the 8-character rule');
 	}
 	// Visitor hint must not send them into a new dead-letter room.
@@ -88,6 +88,10 @@ await test('the 8-character explanation, owner/visitor split and short form warn
 	assert.match(zhVisitor, /房主需要重建房间/);
 	const zhOwner = vals('system.mail_need_pwd_owner').find(v => /[\u4e00-\u9fff]/.test(v)) || '';
 	assert.match(zhOwner, /重建房间/);
+	const zhAlone = vals('system.mail_need_pwd_alone').find(v => /[\u4e00-\u9fff]/.test(v)) || '';
+	assert.match(zhAlone, /消息无法送达/);
+	const room = read('client/js/room.js');
+	assert.match(room, /rd\.alone\s*\?\s*\{\s*ok: false, msg: t\('system\.mail_need_pwd_alone'/);
 	// One-line inline warning, detailed explanation lives in the manual.
 	for (const v of vals('ui.pwd_short_warn')) assert.ok(v.length < 100, 'inline warning must stay one short line');
 	for (const v of vals('ui.ph_password')) assert.ok(!/1 character|1 个字符|1 carácter|1 caractère|1 Zeichen/.test(v), 'placeholder must not contradict the 8-char rule');
@@ -95,7 +99,17 @@ await test('the 8-character explanation, owner/visitor split and short form warn
 	assert.match(ui, /class="pwd-hint" hidden/);
 	assert.match(ui, /export function updatePwdHint/);
 	assert.match(ui, /input\.matches\('\.input-group input\[type="password"\]'\)/);
-	const room = read('client/js/room.js');
+	assert.match(ui, /import\s*\{\s*MAILBOX_MIN_PASSWORD\s*\}\s*from\s*'\.\/util\.roomkeys\.js'/);
+	assert.ok(!/const MAILBOX_MIN_PASSWORD\s*=/.test(ui), 'ui.js must not duplicate the 8-char minimum');
+	// The hint must be a sibling after .input-group, never inside it: the
+	// bottom-anchored Random button is positioned relative to .input-group.
+	const form = ui.match(/generateLoginForm[\s\S]*?return `([\s\S]*?)`;/);
+	assert.ok(form, 'generateLoginForm template found');
+	const tpl = form[1].replace(/\r\n/g, '\n');
+	const groupEnd = tpl.indexOf('</div>\n\t\t\t<div class="pwd-hint"');
+	assert.ok(groupEnd > 0 && form[1].indexOf('class="pwd-random"') < groupEnd,
+		'pwd-hint must sit outside .input-group after the Random button');
+	assert.match(ui, /input\.closest\('\._?pwd-field'\)|input\.closest\('\.pwd-field'\)/);
 	assert.match(room, /MAILBOX_MIN_PASSWORD/);
 	assert.match(room, /rd\.isOwner\s*\?\s*\{\s*ok: false, msg: t\('system\.mail_need_pwd_owner'/);
 	assert.ok(!/needs a room password of at least 8 characters/.test(room), 'old dead-end wording removed');

@@ -168,5 +168,47 @@ await test('client auto-numbers blank labels and sends its language when saving 
 	assert.equal((ad.match(/'admin\.tag_chip_[a-z]+'/g) || []).length, 8);
 });
 
+await test('ntfy publish semantics: plain text + Title for ntfy.sh, ntfy hosts and ?format=ntfy', async () => {
+	const calls = [];
+	const prev = globalThis.fetch;
+	globalThis.fetch = async (url, opts) => { calls.push({ url: String(url), opts }); return new Response('ok', { status: 200 }); };
+	try {
+		const r = mk();
+		const node = await r.loadNode();
+		node.notifyLang = 'zh';
+		await r.state.storage.put('tag:tag301', { id: 'tag301', label: '行李箱', enabled: true, version: 1, mode: 'daily' });
+
+		for (const url of [
+			'https://ntfy.sh/topic',
+			'https://ntfy.example.com/topic',
+			'https://alerts.example.com/topic?format=ntfy',
+			'https://discord.com/api/webhooks/1/abc'
+		]) {
+			node.notifyUrl = url;
+			await r.state.storage.put('node', node);
+			r.lastNotifyAt = {};
+			await r.notifyMailbox('hash' + calls.length, 'tag301');
+		}
+		assert.equal(calls.length, 4);
+		for (let i = 0; i < 3; i++) {
+			assert.equal(calls[i].opts.headers['Content-Type'], 'text/plain; charset=utf-8', calls[i].url);
+			assert.equal(calls[i].opts.body, '「行李箱」有人给你留了离线留言', calls[i].url);
+			assert.equal(calls[i].opts.headers.Title, '新留言 — 行李箱', calls[i].url);
+		}
+		assert.match(calls[2].url, /format=ntfy/);
+		const json = JSON.parse(calls[3].opts.body);
+		assert.equal(json.content, '「行李箱」有人给你留了离线留言');
+		assert.equal(json.title, '新留言 — 行李箱');
+	} finally {
+		globalThis.fetch = prev;
+	}
+	const zh = readFileSync(new URL('../MANUAL-ZH.md', import.meta.url), 'utf8');
+	const en = readFileSync(new URL('../MANUAL-EN.md', import.meta.url), 'utf8');
+	assert.match(zh, /format=ntfy/);
+	assert.match(en, /format=ntfy/);
+	assert.ok(!/自建 ntfy 读 `message`/.test(zh));
+	assert.ok(!/self-hosted ntfy reads `message`/.test(en));
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exitCode = 1;

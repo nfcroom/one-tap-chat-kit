@@ -278,7 +278,9 @@ export function leaveOfflineMessage(rd, text) {
 		// the room without splitting from the owner into a dead-letter room.
 		return rd.isOwner
 			? { ok: false, msg: t('system.mail_need_pwd_owner', 'Your room password is too short for encrypted offline messages (8+ characters needed). Recreate the room with a longer password and rewrite your NFC sticker — nothing needs to be deleted.') }
-			: { ok: false, msg: t('system.mail_need_pwd', 'This room\'s password is too short for encrypted offline messages. Type your message here so the people in this room can see it; the room owner needs to recreate the room with an 8+ character password to receive offline messages.') };
+			: rd.alone
+				? { ok: false, msg: t('system.mail_need_pwd_alone', 'This room\'s password is too short for encrypted offline messages, and nobody else is here right now — your message cannot be delivered. Ask the room owner to recreate the room with an 8+ character password and rewrite the NFC sticker.') }
+				: { ok: false, msg: t('system.mail_need_pwd', 'This room\'s password is too short for encrypted offline messages. Type your message here so the people in this room can see it; the room owner needs to recreate the room with an 8+ character password to receive offline messages.') };
 	}
 	if (text.length > MAIL_MAX_CHARS) {
 		return { ok: false, msg: t('system.mail_long', 'A message left for later can be up to 1000 characters.') };
@@ -388,7 +390,9 @@ export function handleClientList(idx, list, selfId, info) {
 	const oldUserIds = new Set((rd.userList || []).map(u => u.clientId));
 	const newUserIds = new Set(list.map(u => u.clientId));
 	for (const oldId of oldUserIds) {
-		if (!newUserIds.has(oldId)) {
+		// The server's list never contains selfId; ours does. Without this
+		// exclusion every list refresh prints "<me> left the conversation".
+		if (oldId !== selfId && !newUserIds.has(oldId)) {
 			handleClientLeft(idx, oldId)
 		}
 	}
@@ -421,7 +425,12 @@ export function handleClientList(idx, list, selfId, info) {
 export function handleClientSecured(idx, user) {
 	const rd = roomsData[idx];
 	if (!rd) return;
-	rd.alone = false;
+	// The server's client list has peers only, so we append ourselves locally.
+	// Never treat our own secured/rename event as a peer joining or as presence
+	// of another person: that would emit "<me> joined the conversation" and
+	// clear rd.alone in an empty room.
+	const isSelf = !!rd.myId && user.clientId === rd.myId;
+	if (!isSelf) rd.alone = false;
 	rd.userMap[user.clientId] = user;
 	const existingUserIndex = rd.userList.findIndex(u => u.clientId === user.clientId);
 	if (existingUserIndex === -1) {
@@ -434,7 +443,7 @@ export function handleClientSecured(idx, user) {
 		renderMainHeader();
 		updateChatInputStyle()
 	}
-	if (!rd.isInitialized) {
+	if (!rd.isInitialized || isSelf) {
 		return
 	}
 	const isNew = !rd.knownUserIds.has(user.clientId);
@@ -456,7 +465,7 @@ export function handleClientSecured(idx, user) {
 // 处理客户端离开事件
 export function handleClientLeft(idx, clientId) {
 	const rd = roomsData[idx];
-	if (!rd) return;
+	if (!rd || clientId === rd.myId) return;
 	if (rd.privateChatTargetId === clientId) {
 		rd.privateChatTargetId = null;
 		rd.privateChatTargetName = null;

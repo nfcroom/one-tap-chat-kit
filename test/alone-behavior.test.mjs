@@ -151,5 +151,41 @@ await test('peer leaving directly via handleClientLeft also restores alone', asy
 	assert.equal(composerSend(rd, 'After direct left'), 'offline');
 });
 
+await test('peers entering and leaving never emit a join/left message about ourselves', async () => {
+	const rd = await makeRoom();
+	const SELF = 'self-owner';
+	const PEER1 = 'peer-one';
+	const PEER2 = 'peer-two';
+
+	handleClientList(0, [], SELF);
+	handleClientSecured(0, { clientId: SELF, username: 'Owner' });
+	handleClientList(0, [{ clientId: PEER1, userName: 'Alice' }], SELF);
+	handleClientSecured(0, { clientId: PEER1, userName: 'Alice' });
+	handleClientList(0, [{ clientId: PEER1, userName: 'Alice' }, { clientId: PEER2, userName: 'Bob' }], SELF);
+	handleClientSecured(0, { clientId: PEER2, userName: 'Bob' });
+	handleClientList(0, [{ clientId: PEER2, userName: 'Bob' }], SELF);
+	room.handleClientLeft(0, PEER1);
+	handleClientList(0, [], SELF);
+	room.handleClientLeft(0, SELF);
+
+	const sys = rd.messages.filter(m => m.type === 'system').map(m => m.text);
+	assert.ok(sys.some(m => /Alice/.test(m)), 'peer join/left messages still shown');
+	assert.ok(!sys.some(m => /Owner|self-owner/.test(m)),
+		'no system message about ourselves: ' + JSON.stringify(sys));
+	assert.equal(rd.alone, true, 'still alone after peers left');
+});
+
+await test('our own rename does not clear alone or announce a new joiner', async () => {
+	const rd = await makeRoom();
+	const SELF = 'self-owner';
+	handleClientList(0, [], SELF);
+	assert.equal(rd.alone, true);
+	handleClientSecured(0, { clientId: SELF, username: 'Owner', renamed: true });
+	assert.equal(rd.alone, true, 'self rename must not clear alone');
+	const sys = rd.messages.filter(m => m.type === 'system').map(m => m.text);
+	assert.ok(!sys.some(m => /Owner|joined the conversation|left the conversation/.test(m)),
+		'no self join/left announcement: ' + JSON.stringify(sys));
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exitCode = 1;

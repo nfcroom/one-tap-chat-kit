@@ -61,7 +61,9 @@ await test('one repository name: config, workflow upstream and both workflow gat
 	assert.ok(m, 'portableUrl must be a versioned nfc-tap-chat asset URL: ' + link);
 	assert.equal(m[1] + '/' + m[2], repo, 'portableUrl repository');
 	assert.equal(m[3], m[4], 'portableUrl tag and asset version must match');
-	const cmp = (a, b) => a.split('.').map(Number).reduce((acc, n, i) => acc * 1000 + n, 0) <= b.split('.').map(Number).reduce((acc, n, i) => acc * 1000 + n, 0);
+	// Ignore an optional build suffix (e.g. 4.3.21-2) when comparing core versions.
+	const core = (v) => v.replace(/-.*$/, '');
+	const cmp = (a, b) => core(a).split('.').map(Number).reduce((acc, n, i) => acc * 1000 + n, 0) <= core(b).split('.').map(Number).reduce((acc, n, i) => acc * 1000 + n, 0);
 	assert.ok(cmp(m[3], version), 'portableUrl must not point to a future version: ' + m[3] + ' > ' + version);
 });
 

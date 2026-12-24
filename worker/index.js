@@ -29,9 +29,11 @@ import { createLimiter, admit, utf8Length } from './limiter.js';
 const NOTIFY_COOLDOWN_MS = 10 * 60 * 1000;
 const MAIL_NOTIFY_COOLDOWN_MS = 60 * 1000;
 
-// One webhook payload that Discord (content), Slack (text), Bark (body/title)
-// and self-hosted ntfy (message/title) all understand. ntfy.sh is sent plain
-// text below. Never includes a password or message plaintext.
+// One webhook payload that Discord (content), Slack (text) and Bark (body/title)
+// all understand. Never includes a password or message plaintext. ntfy's
+// POST /<topic> publish API treats the raw body as plain text (JSON parsing
+// only happens at POST / with a "topic" field), so ntfy links are sent plain
+// text with a Title header instead — see isNtfyWebhook below.
 function notifyPayload(text, title) {
 	return { content: text, text, body: text, message: text, title };
 }
@@ -50,14 +52,19 @@ function parseNotifyUrl(raw) {
 	return u.toString();
 }
 
-function isNtfyHost(u) {
+function isNtfyWebhook(u) {
 	const h = u.hostname.toLowerCase();
-	return h === 'ntfy.sh' || h.endsWith('.ntfy.sh');
+	if (h === 'ntfy.sh' || h.endsWith('.ntfy.sh')) return true;
+	// Explicit opt-in for any self-hosted ntfy whose domain does not say "ntfy".
+	if (u.searchParams.get('format') === 'ntfy') return true;
+	// Common self-hosted naming: ntfy.example.com, my-ntfy.example.net, ntfy01.*
+	return h.split('.').some(label =>
+		label === 'ntfy' || label.startsWith('ntfy-') || label.endsWith('-ntfy'));
 }
 
 async function sendNotify(hookUrl, text, title) {
 	const u = new URL(hookUrl);
-	const res = await fetch(hookUrl, isNtfyHost(u)
+	const res = await fetch(hookUrl, isNtfyWebhook(u)
 		? { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8', Title: title }, body: text }
 		: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(notifyPayload(text, title)) });
 	return { ok: res.ok, status: res.status };

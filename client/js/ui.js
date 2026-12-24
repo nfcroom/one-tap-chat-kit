@@ -23,6 +23,7 @@ import {
 	t
 } from './util.i18n.js';
 import { showAlert } from './util.dialog.js';
+import { MAILBOX_MIN_PASSWORD } from './util.roomkeys.js';
 import {
 	updateChatInputStyle
 } from './chat.js';
@@ -471,10 +472,12 @@ export function generateLoginForm(isModal = false) {
 			<label class="field-label" for="roomName${idPrefix}">${t('ui.node_name', 'Room Name')}</label>
 			<input id="roomName${idPrefix}" type="text" required minlength="1" maxlength="15" placeholder="${t('ui.ph_room', 'e.g. Front Desk')}">
 		</div>
-		<div class="input-group">
-			<label class="field-label" for="password${idPrefix}">${t('ui.node_password', 'Room Password')} <span class="optional">${t('ui.optional', '(optional)')}</span></label>
-			<input id="password${idPrefix}" type="password" autocomplete="${isModal ? 'off' : 'current-password'}" minlength="1" maxlength="15" placeholder="${t('ui.ph_password', '8+ chars for offline messages')}">
-			<button type="button" class="pwd-random" title="${t('ui.random_pwd_title', 'Generate a random password')}">${t('ui.random_pwd', 'Random')}</button>
+		<div class="pwd-field">
+			<div class="input-group">
+				<label class="field-label" for="password${idPrefix}">${t('ui.node_password', 'Room Password')} <span class="optional">${t('ui.optional', '(optional)')}</span></label>
+				<input id="password${idPrefix}" type="password" autocomplete="${isModal ? 'off' : 'current-password'}" minlength="1" maxlength="15" placeholder="${t('ui.ph_password', '8+ chars for offline messages')}">
+				<button type="button" class="pwd-random" title="${t('ui.random_pwd_title', 'Generate a random password')}">${t('ui.random_pwd', 'Random')}</button>
+			</div>
 			<div class="pwd-hint" hidden></div>
 		</div>
 		<button type="submit" class="login-btn">${t('ui.enter', 'Enter room')}</button>
@@ -484,10 +487,10 @@ export function generateLoginForm(isModal = false) {
 // Offline messages stay encrypted for 7 days and their key comes from the room
 // password, so a short password would be trivial to brute-force. Warn while the
 // buyer is typing instead of only after they try to leave a message.
-const MAILBOX_MIN_PASSWORD = 8;
+// MAILBOX_MIN_PASSWORD is imported from util.roomkeys.js (single source of truth).
 
 export function updatePwdHint(input) {
-	const group = input && input.closest ? input.closest('.input-group') : null;
+	const group = input && input.closest ? input.closest('.pwd-field') : null;
 	const hint = group && group.querySelector('.pwd-hint');
 	if (!hint) return;
 	const len = String(input.value || '').trim().length;
