@@ -33,8 +33,10 @@ import { escapeHTML } from './util.string.js';
 import { getOwnerSecret, isValidOwnerSecret } from './util.roomkeys.js';
 import { renderLegalBar } from './util.brand.js';
 import { showAlert, showConfirm } from './util.dialog.js';
+import { getSavedName } from './util.profile.js';
 import {
 	createAvatarSVG,
+	createOthersViewSVG,
 	getAvatarMode,
 	setAvatarMode,
 	getAvatarGender,
@@ -177,6 +179,7 @@ function setupSettingsPanel(options = {}) {
 					<div>${t('settings.my_avatar', 'My avatar')}</div>
 					<div id="settings-avatar-note" class="settings-item-desc">${t('settings.my_avatar_desc', 'Only your own avatar changes here. Other people get an illustration generated from their nickname.')}</div>
 				</div>
+				<span class="avatar avatar-others-preview" data-avatar-preview="others" hidden></span>
 			</div>
 			<div class="avatar-choice-group" role="group" aria-label="${t('settings.my_avatar', 'My avatar')}">
 				<button type="button" class="avatar-choice" data-avatar-mode="illustration">${t('settings.avatar_illustration', 'Illustration')}</button>
@@ -309,7 +312,7 @@ function setupSettingsPanel(options = {}) {
 		</div>` : ''}
 
 		${isOwner ? adminSectionHtml() : ''}
-		${isOwner ? nfcSettingsSectionHtml() : ''}
+		${isOwner ? `<details class="settings-section admin-legacy-nfc"><summary class="admin-advanced-summary"><strong class="admin-advanced-summary-title">${t('admin.legacy_nfc_title', 'Classic room link')}</strong><span class="admin-advanced-summary-hint">${t('admin.legacy_nfc_hint', 'Only for rooms you create by hand. Your stickers are under “Stickers” above.')}</span></summary>${nfcSettingsSectionHtml()}</details>` : ''}
 		${isOwner ? '</div>' : ''}
 		<div class="brand-legal-bar settings-legal-footer" id="settings-legal-bar"></div>
 	`;	const notifyCheckbox = $('#settings-notify', settingsContent);
@@ -347,12 +350,12 @@ function setupSettingsPanel(options = {}) {
 
 	// Bind the NFC tap-link copy button
 	// 绑定 NFC 链接复制按钮
-	if (isOwner) bindNfcSettings(settingsContent);
 
 	// Buyer admin panel: only rendered for the owner, and the server re-checks
 	// the owner secret on every request.
 	if (isOwner) {
 		bindAdminPanel(settingsContent, effectiveOwnerSecret);
+		bindNfcSettings(settingsContent);
 		const tabBtns = $$('[data-settings-tab]', settingsContent);
 		const activateTab = (target, focusBtn) => {
 			tabBtns.forEach(b => {
@@ -473,6 +476,21 @@ function setupSettingsPanel(options = {}) {
 		});
 		const photoTools = $('#settings-avatar-photo-tools', settingsContent);
 		if (photoTools) photoTools.hidden = mode !== 'photo';
+		const others = $('.avatar-others-preview', settingsContent);
+		const avatarNote = $('#settings-avatar-note', settingsContent);
+		if (others) {
+			// Photos never leave this device: show what other people will see.
+			others.hidden = mode !== 'photo';
+			if (mode === 'photo') {
+				const shownName = (activeRoom && activeRoom.myUserName) || getSavedName() || 'Guest';
+				others.innerHTML = createOthersViewSVG(shownName).replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
+			}
+		}
+		if (avatarNote) {
+			avatarNote.textContent = mode === 'photo'
+				? t('settings.avatar_photo_note', 'Photos stay on this device only. Other people see the illustration generated from your nickname (preview on the right).')
+				: t('settings.my_avatar_desc', 'Only your own avatar changes here. Other people get an illustration generated from their nickname.');
+		}
 		const preview = $('.avatar-self-preview', settingsContent);
 		if (preview) {
 			preview.innerHTML = createAvatarSVG('__self__').replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
@@ -747,6 +765,9 @@ function openSettingsPanel(options = {}) {
 	} else {
 		settingsSidebar._openedFromLogin = false;
 	}
+	// Opened from the unboxing page there is no room behind it: show it as a
+	// full page instead of a flyout over an empty chat.
+	settingsSidebar.classList.toggle('settings-fullpage', !!settingsSidebar._openedFromLogin);
 	
 	if (isMobile()) {
 		// Mobile: hide main sidebar and show settings sidebar with mask
@@ -779,6 +800,7 @@ function closeSettingsPanel() {
 	if (!settingsSidebar) return;
 
 	const restoreLoginIfNeeded = () => {
+		settingsSidebar.classList.remove('settings-fullpage');
 		if (settingsSidebar._openedFromLogin && (typeof window.__ncHasRooms !== 'function' || !window.__ncHasRooms())) {
 			const chatContainer = $id('chat-container');
 			const loginContainer = $id('login-container');
@@ -790,6 +812,7 @@ function closeSettingsPanel() {
 	const animationEnded = () => {
 		settingsSidebar.style.display = 'none';
 		restoreLoginIfNeeded();
+		settingsSidebar.classList.remove('settings-fullpage');
 		settingsSidebar.removeEventListener('transitionend', animationEnded);
 	};
 

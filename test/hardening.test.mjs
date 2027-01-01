@@ -202,7 +202,8 @@ await test('deploy.cmd: CRLF, and no quoted program path inside a for /f backquo
 	for (const line of cmd.split('\r\n')) {
 		if (/for \/f[^\n]*`/.test(line)) assert.equal(/`"/.test(line), false, 'quote-stripping trap: ' + line.trim());
 	}
-	assert.match(cmd, /tokens=1 delims= " %%U/);
+	// 4.3.31: the address is a word that starts with https:// and contains .workers.dev (not just the line's first word)
+	assert.match(cmd, /for %%U in \(!LINE!\) do \(/);
 });
 
 await test('docs: default deploy needs no claim key and nothing to paste', async () => {

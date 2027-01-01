@@ -112,8 +112,10 @@ await test('ntfy.sh links still get plain text with a localized Title header', a
 		await admin(r, 'POST', '/api/admin/notify', { url: 'https://ntfy.sh/topic', lang: 'zh' });
 		await r.state.storage.put('tag:tag301', { id: 'tag301', label: '行李箱', enabled: true });
 		await r.notifyMailbox('a1b2c3d4e5f6', 'tag301');
-		assert.equal(calls[0].headers.Title, '新留言 — 行李箱');
-		assert.equal(calls[0].body, '「行李箱」有人给你留了离线留言');
+		// 4.3.22: header values must be Latin-1, so the localized wording moved into the body.
+		assert.equal(calls[0].headers.Title, 'NFC chat');
+		assert.doesNotThrow(() => new Headers(calls[0].headers), 'a real Headers object accepts it');
+		assert.equal(calls[0].body, '新留言 — 行李箱\n「行李箱」有人给你留了离线留言');
 	} finally {
 		globalThis.fetch = prev;
 	}
@@ -192,8 +194,9 @@ await test('ntfy publish semantics: plain text + Title for ntfy.sh, ntfy hosts a
 		assert.equal(calls.length, 4);
 		for (let i = 0; i < 3; i++) {
 			assert.equal(calls[i].opts.headers['Content-Type'], 'text/plain; charset=utf-8', calls[i].url);
-			assert.equal(calls[i].opts.body, '「行李箱」有人给你留了离线留言', calls[i].url);
-			assert.equal(calls[i].opts.headers.Title, '新留言 — 行李箱', calls[i].url);
+			assert.equal(calls[i].opts.body, '新留言 — 行李箱\n「行李箱」有人给你留了离线留言', calls[i].url);
+			assert.equal(calls[i].opts.headers.Title, 'NFC chat', calls[i].url);
+			assert.doesNotThrow(() => new Headers(calls[i].opts.headers), calls[i].url);
 		}
 		assert.match(calls[2].url, /format=ntfy/);
 		const json = JSON.parse(calls[3].opts.body);

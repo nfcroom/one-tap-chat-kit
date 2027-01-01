@@ -12,10 +12,14 @@ import { t, getCurrentLanguage } from './util.i18n.js';
 import { escapeHTML } from './util.string.js';
 import { showAlert, showConfirm } from './util.dialog.js';
 import {
-	newTagId, buildTagLink, isValidTagId, isValidTagKey, deriveTagKey, deriveTagProof
+	newTagId, buildTagLink, isValidTagId, isValidTagKey, deriveTagKey, deriveTagProof,
+	getLinkBottles, setLinkBottles
 } from './util.tags.js';
+import {
+	nfcLinkBudget, renderQr, webNfcSupported, writeTagWithWebNfc, injectStyles
+} from './util.nfc.js';
 import { getMasterSeed, hasMasterSeed } from './util.seed.js';
-import { applyOwnerBackup, openRestoreDialog } from './util.restore.js';
+import { applyOwnerBackup, openRestoreDialog, buildOwnerLink } from './util.restore.js';
 import { ensureOwnerFlowGroup } from './util.flow.js';
 import { getOwnerSecret, saveOwnerSecret, isValidOwnerSecret } from './util.roomkeys.js';
 import { createOwnerBackup } from './util.backup.js';
@@ -23,6 +27,42 @@ import { brand, applyBrandToDocument, onBrandChange } from './util.brand.js';
 
 let panelRoot = null;
 let ownerSecret = null;
+
+// What the first-run guide needs to know. Kept in sync by the blocks below,
+// which announce every change with the 'nfc-admin-changed' event.
+const guideState = { tagCount: 0, notify: false };
+const GUIDE_DISMISSED_LS = 'nfc_guide_dismissed';
+const GUIDE_BRAND_LS = 'nfc_guide_brand';
+
+function lsGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+function lsSet(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* private mode */ } }
+function lsDel(key) { try { localStorage.removeItem(key); } catch (e) { /* private mode */ } }
+function listen(name, fn) {
+	if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener(name, fn);
+}
+function unlisten(name, fn) {
+	if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') window.removeEventListener(name, fn);
+}
+function announceChange() {
+	try { window.dispatchEvent(new Event('nfc-admin-changed')); } catch (e) { /* non-browser */ }
+}
+
+async function copyText(text) {
+	try {
+		await navigator.clipboard.writeText(text);
+		return true;
+	} catch (e) {
+		try {
+			const ta = document.createElement('textarea');
+			ta.value = text;
+			document.body.appendChild(ta);
+			ta.select();
+			const ok = document.execCommand('copy');
+			ta.remove();
+			return !!ok;
+		} catch (err) { return false; }
+	}
+}
 
 // ---- HTTP helpers -----------------------------------------------------------
 
@@ -84,52 +124,93 @@ export async function bindAdminPanel(root, secret) {
 
 function render(body, state) {
 	body.innerHTML = '';
+	guideState.tagCount = (state.tags || []).length;
+	guideState.notify = !!state.notifyUrl;
 
-	// A short "start here" strip. The admin pane used to stack five unrelated
-	// blocks on one screen, so a first-time buyer could not tell where to begin.
-	// The three steps below are the ones that actually get a node working; the
-	// low-frequency safety blocks are folded away underneath.
+	// Order = what a new owner does: (guide, first run only) → stickers →
+	// alerts → account/backup. Everything rarely needed is folded away.
 	body.appendChild(quickStartBlock());
-
-	body.appendChild(brandBlock(state.brand));
 	body.appendChild(tagsBlock(state.tags));
-	body.appendChild(backupBlock());
 	body.appendChild(notifyBlock(state.notifyUrl || '', state.notifyLang || getCurrentLanguage()));
+	body.appendChild(accountBlock());
 
 	const advanced = el('details', 'settings-section admin-advanced');
 	const summary = el('summary', 'admin-advanced-summary');
 	const titleNode = el('strong', 'admin-advanced-summary-title');
 	titleNode.textContent = t('admin.advanced', 'More options');
 	const hintNode = el('span', 'admin-advanced-summary-hint');
-	hintNode.textContent = t('admin.advanced_hint', 'Security and abuse reports — open only if you need them');
+	hintNode.textContent = t('admin.advanced_hint', 'Brand, security and abuse reports — open only if you need them');
 	summary.appendChild(titleNode);
 	summary.appendChild(hintNode);
 	advanced.appendChild(summary);
+	advanced.id = 'admin-more';
+	advanced.appendChild(brandBlock(state.brand));
 	advanced.appendChild(securityBlock(state));
 	advanced.appendChild(reportsBlock(state.reports));
+	const reopen = button(t('admin.guide_reopen', 'Show the getting-started guide again'));
+	reopen.id = 'admin-guide-reopen';
+	reopen.onclick = () => { lsDel(GUIDE_DISMISSED_LS); announceChange(); reopen.textContent = t('admin.saved', 'Saved'); };
+	advanced.appendChild(reopen);
 	body.appendChild(advanced);
 }
 
-// ---- Quick start ------------------------------------------------------------
+// ---- First-run guide --------------------------------------------------------
+// Shown only until the three essentials are done (or the owner hides it). It
+// used to sit at the top of Node Admin forever.
 
 function quickStartBlock() {
 	const wrap = el('div', 'settings-section admin-quickstart');
-	wrap.appendChild(sectionTitle(t('admin.quickstart_title', 'Start here')));
-	const lead = el('div', 'settings-item-desc admin-quickstart-lead');
-	lead.textContent = t('admin.quickstart_lead', 'Three steps to get your node ready. Nothing here needs a redeploy.');
-	wrap.appendChild(lead);
-	const steps = [
-		t('admin.quickstart_1', '1. Set your brand — name, colour and contact details below.'),
-		t('admin.quickstart_2', '2. Create a tag — write its link to an NFC sticker once.'),
-		t('admin.quickstart_3', '3. Download your owner backup — the only way back if you lose this browser.')
-	];
-	const list = el('ol', 'admin-quickstart-list');
-	for (const text of steps) {
-		const li = el('li', 'admin-quickstart-step');
-		li.textContent = text;
-		list.appendChild(li);
-	}
-	wrap.appendChild(list);
+	wrap.id = 'admin-guide';
+	let drawn = false;
+	const draw = () => {
+		if (drawn && wrap.isConnected === false) {
+			unlisten('nfc-admin-changed', draw);
+			return;
+		}
+		drawn = true;
+		wrap.textContent = '';
+		const items = [
+			{ done: guideState.tagCount > 0, text: t('admin.guide_step_tag', 'Create your first sticker and write its link to an NFC tag'), target: 'admin-stickers' },
+			{ done: lsGet('nfc_backup_done') === '1', text: t('admin.guide_step_backup', 'Download the owner backup — the only way back after a new phone or cleared browser'), target: 'admin-account' },
+			{ done: guideState.notify, text: t('admin.guide_step_notify', 'Set up message alerts so visitors’ notes are pushed to your phone'), target: 'admin-notify-block' },
+			{ done: lsGet(GUIDE_BRAND_LS) === '1', optional: true, text: t('admin.guide_step_brand', 'Optional: set your brand name and contact details (under More options)'), target: 'admin-more' }
+		];
+		const finished = items.filter((i) => !i.optional).every((i) => i.done);
+		wrap.hidden = finished || lsGet(GUIDE_DISMISSED_LS) === '1';
+		if (wrap.hidden) return;
+		wrap.appendChild(sectionTitle(t('admin.guide_title', 'Getting started')));
+		const lead = el('div', 'settings-item-desc admin-quickstart-lead');
+		lead.textContent = t('admin.guide_lead', 'Do these three things and your node is ready. This card disappears when they are done.');
+		wrap.appendChild(lead);
+		const list = el('ul', 'admin-quickstart-list');
+		list.style.cssText = 'list-style:none;margin:8px 0;padding:0;';
+		for (const item of items) {
+			const li = el('li', 'admin-quickstart-step' + (item.done ? ' is-done' : ''));
+			li.style.cssText = 'display:flex;gap:8px;align-items:flex-start;padding:4px 0;';
+			const mark = el('span', 'admin-quickstart-mark');
+			mark.textContent = item.done ? '✓' : '○';
+			mark.style.cssText = 'flex:none;width:1.2em;text-align:center;' + (item.done ? 'color:#34c759;font-weight:700;' : 'opacity:.55;');
+			const link = el('button', 'admin-quickstart-link');
+			link.type = 'button';
+			link.textContent = item.text;
+			link.style.cssText = 'all:unset;cursor:pointer;line-height:1.4;' + (item.done ? 'opacity:.55;text-decoration:line-through;' : '');
+			link.onclick = () => {
+				const node = document.getElementById(item.target);
+				if (!node) return;
+				if (node.tagName === 'DETAILS') node.open = true;
+				node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+			};
+			li.appendChild(mark);
+			li.appendChild(link);
+			list.appendChild(li);
+		}
+		wrap.appendChild(list);
+		const hide = button(t('admin.guide_dismiss', 'Hide this guide'));
+		hide.onclick = () => { lsSet(GUIDE_DISMISSED_LS, '1'); announceChange(); };
+		wrap.appendChild(hide);
+	};
+	listen('nfc-admin-changed', draw);
+	draw();
 	return wrap;
 }
 
@@ -186,6 +267,8 @@ function brandBlock(currentBrand) {
 			applyBrandToDocument();
 			window.dispatchEvent(new CustomEvent('brandChange', { detail: res.brand }));
 			save.textContent = t('admin.saved', 'Saved');
+			lsSet(GUIDE_BRAND_LS, '1');
+			announceChange();
 		} catch (e) {
 			await showAlert(t('admin.brand_failed', 'Could not save the brand settings.'));
 		} finally {
@@ -202,17 +285,21 @@ function brandBlock(currentBrand) {
 
 function tagsBlock(tags) {
 	const wrap = el('div', 'settings-section');
-	wrap.appendChild(sectionTitle(t('admin.tags', 'NFC tags')));
+	wrap.id = 'admin-stickers';
+	wrap.appendChild(sectionTitle(t('admin.stickers_title', 'Stickers')));
 
 	const note = el('div', 'settings-item-desc');
-	note.textContent = t('admin.tags_note',
-		'Links are rebuilt from your master seed, so you can show any tag again after a new phone or a cleared browser. Resetting a link invalidates the printed sticker.');
+	note.textContent = t('admin.stickers_intro',
+		'Each time you press “Create a tag” you get one new sticker with its own link. Write that link to one NFC tag. The name is only a label for you (shown in this list and in alerts) — it never changes the link.');
 	wrap.appendChild(note);
-	if (!hasMasterSeed()) {
-		const warn = el('div', 'settings-item-desc ui-warn');
-		warn.textContent = t('admin.seed_missing',
-			'No master seed on this device. Back up your owner file before creating tags.');
-		wrap.appendChild(warn);
+	// Only an owner who already has stickers needs this warning: the very first
+	// tag creates the master seed, so a brand-new node must not start with a red alarm.
+	let seedWarn = null;
+	if (tags.length && !hasMasterSeed()) {
+		seedWarn = el('div', 'settings-item-desc ui-warn');
+		seedWarn.textContent = t('admin.seed_missing',
+			'This device does not have your master seed. Restore your Owner backup first, otherwise new links will not match the stickers you already printed.');
+		wrap.appendChild(seedWarn);
 	}
 
 	const legacyCount = tags.filter((x) => !x.proofSet).length;
@@ -223,9 +310,9 @@ function tagsBlock(tags) {
 		wrap.appendChild(legacy);
 	}
 
-	const list = el('div', '');
+	const list = el('div', 'admin-tag-list');
 	if (!tags.length) {
-		const empty = el('div', 'settings-item-desc');
+		const empty = el('div', 'settings-item-desc admin-no-tags');
 		empty.textContent = t('admin.no_tags', 'No tags yet. Create one below.');
 		list.appendChild(empty);
 	}
@@ -257,9 +344,6 @@ function tagsBlock(tags) {
 		chips.appendChild(chip);
 	}
 	nameWrap.appendChild(chips);
-	const nameNote = el('div', 'settings-item-desc');
-	nameNote.textContent = t('admin.tag_name_note', 'Leave blank to auto-number (Sticker 1, Sticker 2…), or pick a name so alerts tell you which sticker was used.');
-	nameWrap.appendChild(nameNote);
 	wrap.appendChild(nameWrap);
 
 	const create = button(t('admin.tag_create', 'Create a tag'), 'ui-btn-primary');
@@ -269,7 +353,7 @@ function tagsBlock(tags) {
 		try { backupDone = localStorage.getItem('nfc_backup_done') === '1'; } catch (e) {}
 		if (!tags.length && !backupDone) {
 			const proceed = await showConfirm(
-				t('admin.backup_before_tag', 'You have not downloaded your Owner Backup yet. If you lose this browser, you cannot recover or manage these NFC tags. Create a tag anyway?'),
+				t('admin.backup_before_tag', 'You have not downloaded your owner backup yet. If you lose this browser you cannot manage these tags. Create a tag anyway? (You can download the backup further down this page.)'),
 				{ danger: true }
 			);
 			if (!proceed) return;
@@ -294,12 +378,22 @@ function tagsBlock(tags) {
 				proof: await deriveTagProof(tagKey, tagId, version)
 			});
 			const url = buildTagLink(tagId, tagKey, undefined, version);
+			const empty = list.querySelector('.admin-no-tags');
+			if (empty) empty.remove();
 			list.appendChild(tagRow(res.tag, url, true, tags.length + 1));
+			tags.push(res.tag);
+			if (seedWarn) { seedWarn.remove(); seedWarn = null; }
+			guideState.tagCount = tags.length;
+			announceChange();
 			nameInput.value = '';
-			await showAlert(
-				t('admin.tag_created', 'Tag created. Write this link to your NFC tag:') + '\n\n' + url
-			);
-			try { await navigator.clipboard.writeText(url); } catch (e) { /* clipboard may be unavailable */ }
+			nameInput.placeholder = t('admin.default_label_named', 'Sticker {n}').replace('{n}', String(tags.length + 1));
+			const budget = nfcLinkBudget(url);
+			let msg = t('admin.tag_created', 'Tag created. Write this link to your NFC tag:') + '\n\n' + url;
+			if (!budget.fitsNtag213) {
+				msg += '\n\n' + t('admin.tag_created_long', 'Note: this link is {n} bytes, more than an NTAG213 holds (144). Use NTAG215 or the QR code.').replace('{n}', budget.tagBytes);
+			}
+			await copyText(url);
+			await showAlert(msg);
 		} catch (e) {
 			await showAlert(t('admin.tag_create_failed', 'Could not create the tag.'));
 		} finally {
@@ -307,6 +401,27 @@ function tagsBlock(tags) {
 		}
 	};
 	wrap.appendChild(create);
+
+	// Drift bottles need the group key inside every link; that makes the link
+	// ~47 bytes longer, so it stays off unless the owner asks for it.
+	const bottleRow = el('label', 'admin-bottles-toggle settings-item-desc');
+	bottleRow.style.cssText = 'display:flex;gap:8px;align-items:flex-start;margin-top:12px;cursor:pointer;';
+	const bottleBox = document.createElement('input');
+	bottleBox.type = 'checkbox';
+	bottleBox.id = 'admin-link-bottles';
+	bottleBox.checked = getLinkBottles();
+	bottleBox.onchange = () => {
+		setLinkBottles(bottleBox.checked);
+		try { window.dispatchEvent(new Event('nfc-links-changed')); } catch (e) { /* ignore */ }
+	};
+	const bottleText = el('span', '');
+	bottleText.textContent = t('admin.bottles_toggle', 'Add the drift-bottle key to new links (about 47 bytes longer)');
+	bottleRow.appendChild(bottleBox);
+	bottleRow.appendChild(bottleText);
+	wrap.appendChild(bottleRow);
+	const bottleNote = el('div', 'settings-item-desc');
+	bottleNote.textContent = t('admin.bottles_note', 'Off by default so links fit NTAG213 stickers. Turn it on only if you want drift bottles between your stickers; then use NTAG215 or QR codes.');
+	wrap.appendChild(bottleNote);
 
 	return wrap;
 }
@@ -343,16 +458,91 @@ function tagRow(tag, url, isNew, fallbackIndex) {
 	detail.textContent = describeTag(tag);
 	row.appendChild(detail);
 
+	// The link, its size on a tag, and the three things an owner does with it.
 	const link = el('div', 'nfc-preview');
 	link.textContent = url || t('admin.link_rebuilding', 'Rebuilding link…');
 	row.appendChild(link);
-	if (!url && !hasMasterSeed()) {
+	const bytesLine = el('div', 'settings-item-desc admin-link-bytes');
+	row.appendChild(bytesLine);
+
+	const tools = el('div', 'nfc-row admin-link-tools');
+	const copyBtn = button(t('admin.link_copy', 'Copy link'), 'ui-btn-primary');
+	const qrBtn = button(t('nfc.show_qr', 'Show QR code'));
+	const writeBtn = button(t('nfc.write_tag', 'Write to tag'));
+	writeBtn.hidden = !webNfcSupported();
+	copyBtn.disabled = qrBtn.disabled = writeBtn.disabled = true;
+	tools.appendChild(copyBtn);
+	tools.appendChild(qrBtn);
+	tools.appendChild(writeBtn);
+	row.appendChild(tools);
+	const qrBox = el('div', 'nfc-qr');
+	qrBox.hidden = true;
+	row.appendChild(qrBox);
+
+	let currentUrl = '';
+	let currentKey = '';
+	const resetQr = () => { qrBox.hidden = true; qrBtn.textContent = t('nfc.show_qr', 'Show QR code'); };
+	const setLink = (nextUrl) => {
+		currentUrl = nextUrl;
+		link.textContent = nextUrl;
+		const budget = nfcLinkBudget(nextUrl);
+		const key = budget.fitsNtag213 ? 'admin.link_bytes_ok' : budget.fitsNtag215 ? 'admin.link_bytes_215' : 'admin.link_bytes_long';
+		const fallback = budget.fitsNtag213 ? '{n} bytes · fits NTAG213'
+			: budget.fitsNtag215 ? '{n} bytes · too long for NTAG213 (144) — use NTAG215 or the QR code'
+				: '{n} bytes · too long for any NFC tag — use the QR code';
+		bytesLine.textContent = t(key, fallback).replace('{n}', budget.tagBytes);
+		bytesLine.classList.toggle('ui-warn', !budget.fitsNtag213);
+		copyBtn.disabled = qrBtn.disabled = writeBtn.disabled = false;
+		resetQr();
+	};
+	const withKey = (key) => {
+		currentKey = key;
+		setLink(buildTagLink(tag.id, key, undefined, tag.version || 1));
+	};
+	if (url) {
+		// A freshly created tag already has its link; keep the key so the
+		// bottle switch can rebuild it.
+		currentKey = new URL(url).hash.match(/[#&]k=([^&]+)/)
+			? decodeURIComponent(new URL(url).hash.match(/[#&]k=([^&]+)/)[1]) : '';
+		setLink(url);
+	} else if (!hasMasterSeed()) {
 		link.textContent = t('admin.link_failed', 'Import your owner backup to rebuild this link.');
-	} else if (!url) {
+	} else {
 		ensureOwnerFlowGroup(getMasterSeed()).then(() => deriveTagKey(getMasterSeed(), tag.id, tag.version || 1))
-			.then(key => { link.textContent = buildTagLink(tag.id, key, undefined, tag.version || 1); })
+			.then(withKey)
 			.catch(() => { link.textContent = t('admin.link_failed', 'Import your owner backup to rebuild this link.'); });
 	}
+	listen('nfc-links-changed', () => {
+		if (row.isConnected && currentKey) withKey(currentKey);
+	});
+
+	copyBtn.onclick = async () => {
+		const ok = await copyText(currentUrl);
+		copyBtn.textContent = ok ? t('nfc.copied', 'Copied') : t('action.copy_manually', 'Copy this link manually');
+		setTimeout(() => { copyBtn.textContent = t('admin.link_copy', 'Copy link'); }, 1500);
+	};
+	qrBtn.onclick = async () => {
+		if (!qrBox.hidden) { resetQr(); return; }
+		const ok = await renderQr(qrBox, currentUrl);
+		if (ok) {
+			qrBox.hidden = false;
+			qrBtn.textContent = t('nfc.hide_qr', 'Hide QR code');
+		} else {
+			qrBtn.textContent = t('nfc.qr_unavailable', 'QR code unavailable');
+		}
+	};
+	writeBtn.onclick = async () => {
+		writeBtn.disabled = true;
+		const res = await writeTagWithWebNfc(currentUrl);
+		writeBtn.disabled = false;
+		let msg;
+		if (res.ok) msg = t('nfc.written', 'Written — tap it to test');
+		else if (res.reason === 'NotAllowedError' || res.reason === 'SecurityError') msg = t('nfc.write_locked', 'Tag locked or permission denied — use a blank tag or NFC Tools');
+		else if (res.reason === 'NetworkError') msg = t('nfc.write_retry', 'Lost contact — hold the tag steady and try again');
+		else msg = t('nfc.write_failed', 'Write failed — copy the link instead');
+		writeBtn.textContent = msg;
+		setTimeout(() => { writeBtn.textContent = t('nfc.write_tag', 'Write to tag'); }, 5000);
+	};
 
 	const fieldsGrid = el('div', 'admin-tag-fields');
 	const addField = (labelText, inputEl, fullWidth) => {
@@ -392,6 +582,23 @@ function tagRow(tag, url, isNew, fallbackIndex) {
 	}
 	addField(t('admin.tag_mode_label', 'Room rotation'), modeSelect, true);
 
+	// Who visitors can see. Tags made before this setting existed are shared, so
+	// nothing changes for stickers already in use until the owner picks doorbell.
+	const policySelect = document.createElement('select');
+	policySelect.id = 'tag-policy-' + tag.id;
+	policySelect.className = 'language-select';
+	for (const [value, label] of [
+		['doorbell', t('admin.policy_doorbell', 'Only you (doorbell, recommended)')],
+		['shared', t('admin.policy_shared', 'Everyone in the room (shared)')]
+	]) {
+		const opt = document.createElement('option');
+		opt.value = value;
+		opt.textContent = label;
+		if ((tag.policy === 'doorbell' ? 'doorbell' : 'shared') === value) opt.selected = true;
+		policySelect.appendChild(opt);
+	}
+	addField(t('admin.tag_policy_label', 'Who visitors can see'), policySelect, true);
+
 	const daysInput = document.createElement('input');
 	daysInput.id = 'tag-days-' + tag.id;
 	daysInput.type = 'number';
@@ -418,7 +625,13 @@ function tagRow(tag, url, isNew, fallbackIndex) {
 	toInput.className = 'ui-field ui-field-sm';
 	addField(t('admin.tag_open_to_label', 'Open until (blank = 24/7)'), toInput, false);
 
-	row.appendChild(fieldsGrid);
+	// Name, rotation, hours, reset and delete are rarely needed: fold them away.
+	const more = el('details', 'admin-tag-more');
+	const moreSummary = el('summary', 'admin-tag-more-summary');
+	moreSummary.textContent = t('admin.tag_more', 'More settings (name, rotation, hours, reset, delete)');
+	moreSummary.style.cssText = 'cursor:pointer;margin-top:10px;font-size:13px;opacity:.8;';
+	more.appendChild(moreSummary);
+	more.appendChild(fieldsGrid);
 	const controls = el('div', 'nfc-row');
 
 	const save = button(t('admin.save', 'Save'), 'ui-btn-primary');
@@ -428,6 +641,7 @@ function tagRow(tag, url, isNew, fallbackIndex) {
 			const res = await api('/api/admin/tag/' + encodeURIComponent(tag.id), 'PUT', {
 				label: String(labelInput.value || '').trim().slice(0, 40) || autoName,
 				mode: modeSelect.value,
+				policy: policySelect.value,
 				validDays: Number(daysInput.value),
 				tzOffsetMinutes: -new Date().getTimezoneOffset(),
 				openFrom: toMinutes(fromInput.value),
@@ -462,32 +676,48 @@ function tagRow(tag, url, isNew, fallbackIndex) {
 	};
 	controls.appendChild(toggle);
 
-	const reset = button(t('admin.tag_reset', 'Reset link'), 'ui-btn-danger');
-	reset.onclick = async () => {
+	// Two ways to reset. "Reset link": the old link stops working, notes already left
+	// under it stay readable by the owner until they expire. "Reset and delete old
+	// notes": the same, and the notes left under the old link are deleted too.
+	const doReset = async (purge) => {
 		if (!(await requireSeed())) return;
 		const ok = await showConfirm(
-			t('admin.tag_reset_confirm', 'Reset this link? The sticker already written must be replaced.'),
+			purge
+				? t('admin.tag_reset_purge_confirm', 'Reset this link and delete every note left under the old link? This cannot be undone. The sticker already written must be replaced.')
+				: t('admin.tag_reset_confirm', 'Reset this link? The sticker already written must be replaced. Notes already left under the old link stay readable by you until they expire.'),
 			{ danger: true }
 		);
 		if (!ok) return;
 		reset.disabled = true;
+		resetPurge.disabled = true;
 		try {
 			const nextVersion = (Number(tag.version) || 1) + 1;
 			const nextKey = await deriveTagKey(getMasterSeed(), tag.id, nextVersion);
-			const res = await api('/api/admin/tag/' + encodeURIComponent(tag.id) + '/reset', 'POST', {
-				proof: await deriveTagProof(nextKey, tag.id, nextVersion)
-			});
+			const body = { proof: await deriveTagProof(nextKey, tag.id, nextVersion) };
+			if (purge) body.purge = true;
+			const res = await api('/api/admin/tag/' + encodeURIComponent(tag.id) + '/reset', 'POST', body);
 			tag.version = res.tag.version;
 			await ensureOwnerFlowGroup(getMasterSeed());
-			link.textContent = buildTagLink(tag.id, await deriveTagKey(getMasterSeed(), tag.id, tag.version), undefined, tag.version);
-			await showAlert(t('admin.tag_reset_done', 'Link reset. Rewrite this sticker before using it again.'));
+			withKey(await deriveTagKey(getMasterSeed(), tag.id, tag.version));
+			detail.textContent = describeTag(tag);
+			if (!purge) await showAlert(t('admin.tag_reset_done', 'Link reset. Rewrite this sticker before using it again.'));
+			else if (res.purged) await showAlert(t('admin.tag_reset_done_purged', 'Link reset and old notes deleted. Rewrite this sticker before using it again.'));
+			else await showAlert(t('admin.tag_reset_purge_partial', 'Link reset, but the old notes could not all be deleted. They stay until they expire. Rewrite this sticker before using it again.'));
 		} catch (e) {
-			await showAlert(t('admin.tag_reset_failed', 'Could not reset this link.'));
+			await showAlert(e && e.code === 'version_limit'
+				? t('admin.tag_reset_limit', 'This tag has been reset the maximum number of times and cannot get a new link. Create a new tag instead.')
+				: t('admin.tag_reset_failed', 'Could not reset this link.'));
 		} finally {
 			reset.disabled = false;
+			resetPurge.disabled = false;
 		}
 	};
+	const reset = button(t('admin.tag_reset', 'Reset link'), 'ui-btn-danger');
+	reset.onclick = () => doReset(false);
 	controls.appendChild(reset);
+	const resetPurge = button(t('admin.tag_reset_purge', 'Reset and delete old notes'), 'ui-btn-danger');
+	resetPurge.onclick = () => doReset(true);
+	controls.appendChild(resetPurge);
 
 	const remove = button(t('admin.tag_delete', 'Delete'), 'ui-btn-danger');
 	remove.classList.add('ui-btn-danger');
@@ -500,13 +730,16 @@ function tagRow(tag, url, isNew, fallbackIndex) {
 		try {
 			await api('/api/admin/tag/' + encodeURIComponent(tag.id), 'DELETE');
 			row.remove();
+			guideState.tagCount = Math.max(0, guideState.tagCount - 1);
+			announceChange();
 		} catch (e) {
 			await showAlert(t('admin.tag_delete_failed', 'Could not delete the tag.'));
 		}
 	};
 	controls.appendChild(remove);
 
-	row.appendChild(controls);
+	more.appendChild(controls);
+	row.appendChild(more);
 	return row;
 }
 
@@ -519,6 +752,9 @@ function describeTag(tag) {
 	} else {
 		parts.push(t('admin.desc_daily', 'a new room each day'));
 	}
+	parts.push(tag.policy === 'doorbell'
+		? t('admin.desc_doorbell', 'visitors reach only you')
+		: t('admin.desc_shared', 'visitors see each other'));
 	const days = Number(tag.validDays || 0);
 	parts.push(days > 0
 		? t('admin.desc_valid', 'each room stays open {n} day(s)').replace('{n}', days)
@@ -534,13 +770,21 @@ function describeTag(tag) {
 
 // ---- Encrypted owner backup -------------------------------------------------
 
-function backupBlock() {
+function accountBlock() {
 	const wrap = el('div', 'settings-section');
-	wrap.appendChild(sectionTitle(t('admin.backup_title', 'Owner backup')));
+	wrap.id = 'admin-account';
+	wrap.appendChild(sectionTitle(t('admin.account_title', 'Account and backup')));
 
+	const intro = el('div', 'settings-item-desc');
+	intro.textContent = t('admin.account_intro', 'This node has one kind of administrator: the node owner. Any device that holds the owner key can manage it. There are two ways to carry that key:');
+	wrap.appendChild(intro);
+
+	const backupHead = el('div', 'admin-account-head');
+	backupHead.style.cssText = 'font-weight:600;margin-top:12px;';
+	backupHead.textContent = t('admin.account_backup_h', '① Owner backup file (recommended — the complete one)');
+	wrap.appendChild(backupHead);
 	const note = el('div', 'settings-item-desc');
-	note.textContent = t('admin.backup_note',
-		'The master seed rebuilds every sticker link; the owner key administers this node. Both are encrypted in the backup file with a passphrase you choose. Losing the seed means rewriting every sticker.');
+	note.textContent = t('admin.account_backup_d', 'An encrypted file with the owner key plus the master seed. After a new phone or cleared browser it restores your admin rights and rebuilds every sticker link.');
 	wrap.appendChild(note);
 
 	const pass = document.createElement('input');
@@ -565,6 +809,7 @@ function backupBlock() {
 			const href = a.href;
 			setTimeout(() => { try { URL.revokeObjectURL(href); } catch (e) {} }, 10000);
 			try { localStorage.setItem('nfc_backup_done', '1'); } catch (e) {}
+			announceChange();
 			await showAlert(t('admin.backup_saved', 'Backup downloaded. Store it away from this device.'));
 		} catch (e) {
 			await showAlert(t('admin.backup_failed', 'Could not create the backup. Use at least 8 characters.'));
@@ -595,6 +840,36 @@ function backupBlock() {
 	actions.appendChild(file);
 	wrap.appendChild(actions);
 
+	// The owner link / credential: admin rights only, no master seed.
+	const linkHead = el('div', 'admin-account-head');
+	linkHead.style.cssText = 'font-weight:600;margin-top:16px;';
+	linkHead.textContent = t('admin.account_link_h', '② Owner link / owner credential (admin rights only)');
+	wrap.appendChild(linkHead);
+	const linkNote = el('div', 'settings-item-desc nfc-warn');
+	linkNote.textContent = t('admin.account_link_d', 'Contains the owner key only, not the master seed. Use it to make a second phone an administrator. Never send it to anyone or write it to a tag.');
+	wrap.appendChild(linkNote);
+	const linkActions = el('div', 'nfc-row');
+	const ownerLinkBtn = button(t('nfc.owner_link_copy', 'Copy owner link'));
+	ownerLinkBtn.id = 'admin-owner-link-copy';
+	const ownerCredBtn = button(t('nfc.owner_copy', 'Copy owner credential'));
+	ownerCredBtn.id = 'admin-owner-copy';
+	const secret = getOwnerSecret() || ownerSecret || '';
+	if (secret) {
+		const flash = (btn, label) => { btn.textContent = t('nfc.copied', 'Copied'); setTimeout(() => { btn.textContent = label; }, 1600); };
+		ownerLinkBtn.onclick = async () => { await copyText(buildOwnerLink(secret)); flash(ownerLinkBtn, t('nfc.owner_link_copy', 'Copy owner link')); };
+		ownerCredBtn.onclick = async () => { await copyText(secret); flash(ownerCredBtn, t('nfc.owner_copy', 'Copy owner credential')); };
+	} else {
+		ownerLinkBtn.disabled = ownerCredBtn.disabled = true;
+	}
+	linkActions.appendChild(ownerLinkBtn);
+	linkActions.appendChild(ownerCredBtn);
+	wrap.appendChild(linkActions);
+
+	const same = el('div', 'settings-item-desc');
+	same.style.marginTop = '10px';
+	same.textContent = t('admin.account_same', 'Both give exactly the same permissions. The only difference: the backup can also bring back your sticker links.');
+	wrap.appendChild(same);
+
 	return wrap;
 }
 
@@ -615,6 +890,25 @@ function notifyBlock(initialUrl, initialLang) {
 	note.textContent = t('admin.notify_desc',
 		'Get an instant alert on your phone whenever someone leaves an offline message. Paste an https webhook link from ntfy, Bark or Discord, then send a test notification. Only the node owner can set this; leave it empty to turn alerts off.');
 	wrap.appendChild(note);
+
+	// Where does the link come from? Spell it out, step by step.
+	const steps = el('details', 'admin-notify-steps');
+	steps.open = !initialUrl;
+	const stepsSummary = el('summary', 'admin-notify-steps-summary');
+	stepsSummary.style.cssText = 'cursor:pointer;font-weight:600;margin:8px 0;';
+	stepsSummary.textContent = t('admin.notify_steps_title', 'How to get your alert link (about 3 minutes)');
+	steps.appendChild(stepsSummary);
+	for (const [key, fallback] of [
+		['admin.notify_step1', '1. Install the free ntfy app on your phone (App Store or Google Play).'],
+		['admin.notify_step2', '2. In ntfy tap “+” and subscribe to a topic with a name nobody can guess — or press “Generate a random topic” below and subscribe to that name.'],
+		['admin.notify_step3', '3. Paste https://ntfy.sh/your-topic-name into the box below and press Save.'],
+		['admin.notify_step4', '4. Press “Send test notification”. If your phone buzzes, it works — from now on you are alerted when someone taps your sticker or leaves a note. (Bark or Discord webhook links work too.)']
+	]) {
+		const line = el('div', 'settings-item-desc admin-notify-step');
+		line.textContent = t(key, fallback);
+		steps.appendChild(line);
+	}
+	wrap.appendChild(steps);
 
 	const row = el('div', 'admin-form-row');
 	const input = document.createElement('input');
@@ -637,6 +931,15 @@ function notifyBlock(initialUrl, initialLang) {
 	const actions = el('div', 'nfc-row');
 	const save = button(t('admin.notify_save', 'Save'), 'ui-btn-primary');
 	const test = button(t('admin.notify_test', 'Send test notification'));
+	const generate = button(t('admin.notify_generate', 'Generate a random topic'));
+	generate.id = 'admin-notify-generate';
+	generate.onclick = () => {
+		const bytes = new Uint8Array(10);
+		crypto.getRandomValues(bytes);
+		const topic = 'nfc-' + Array.from(bytes, (b) => (b % 36).toString(36)).join('');
+		input.value = 'https://ntfy.sh/' + topic;
+		status.textContent = t('admin.notify_generated', 'Filled in a random topic. Now subscribe to the same topic name in the ntfy app, then press Save.');
+	};
 	const run = async (isTest) => {
 		const url = String(input.value || '').trim();
 		const btn = isTest ? test : save;
@@ -652,6 +955,8 @@ function notifyBlock(initialUrl, initialLang) {
 				status.textContent = res.notifyUrl
 					? t('admin.notify_saved', 'Alert link saved.')
 					: t('admin.notify_cleared', 'Message alerts turned off.');
+				guideState.notify = !!res.notifyUrl;
+				announceChange();
 			}
 		} catch (e) {
 			status.textContent = e.code === 'bad_url'
@@ -665,6 +970,7 @@ function notifyBlock(initialUrl, initialLang) {
 	};
 	save.onclick = () => run(false);
 	test.onclick = () => run(true);
+	actions.appendChild(generate);
 	actions.appendChild(save);
 	actions.appendChild(test);
 	wrap.appendChild(actions);

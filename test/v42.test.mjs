@@ -179,7 +179,7 @@ async function main() {
 
 	await check('bundle workflow gates forks as well as the upstream repo', () => {
 		const s = fs.readFileSync(new URL('../.github/workflows/portable-bundle.yml', import.meta.url), 'utf8');
-		if (!/github\.repository == 'nfcroom\/one-tap-chat-kit' && !github\.event\.repository\.fork/.test(s)) {
+		if (!/vars\.PORTABLE_UPSTREAM == github\.repository && !github\.event\.repository\.fork/.test(s)) {
 			throw new Error('workflow must keep both upstream and fork gates');
 		}
 		if (!/workflow_dispatch:/.test(s) || !/push:/.test(s)) {

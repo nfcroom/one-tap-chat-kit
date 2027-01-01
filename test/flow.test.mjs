@@ -46,8 +46,10 @@ await test('parseTagHash carries the group key for the visitor', () => {
 	assert.equal(p.flowGroup, 'STORE_GROUP_KEY_ALPHA');
 });
 
-await test('link built here carries the store group key', () => {
-	const link = buildTagLink('table3abc', 'TAGKEY_ABC_123456');
+await test('link built here carries the store group key only when drift bottles are on (4.3.22)', () => {
+	const plain = buildTagLink('table3abc', 'TAGKEY_ABC_123456');
+	assert.ok(!plain.includes('g='), 'default links stay short enough for NTAG213: ' + plain);
+	const link = buildTagLink('table3abc', 'TAGKEY_ABC_123456', undefined, 1, { bottles: true });
 	assert.ok(link.includes('g=STORE_GROUP_KEY_ALPHA'), link);
 	assert.ok(link.startsWith('https://bar.test/#t=table3abc&k=TAGKEY_ABC_123456&v=1'), link);
 });
@@ -92,7 +94,7 @@ await test('a first-time owner link carries a derived group key', async () => {
 	// What ensureFlowGroup() caches on page load from the owner's seed.
 	const g = await deriveTagKey('owner-seed-only-on-this-device', 'flow-group', 1);
 	store.set(FLOW_GROUP_LS, g);
-	const link = buildTagLink('table3abc', 'TAGKEY_ABC_123456');
+	const link = buildTagLink('table3abc', 'TAGKEY_ABC_123456', undefined, 1, { bottles: true });
 	assert.ok(link.includes('&g=' + g), link);
 	assert.equal(currentFlowGroup(), g);
 	globalThis.window.location.hash = '#t=table3abc&k=TAGKEY_ABC_123456&v=1&g=STORE_GROUP_KEY_ALPHA';

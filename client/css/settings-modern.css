@@ -193,3 +193,16 @@
 #settings-report-plain-wrap .admin-form-label { padding: 0; font-size: 12.5px; font-weight: 600; color: var(--sg-sub); }
 #settings-report-plain-wrap .settings-check { display: flex; align-items: flex-start; gap: 10px; margin: 0; line-height: 1.35; }
 #settings-report-plain-wrap .settings-check input { margin-top: 2px; flex: 0 0 auto; }
+
+
+/* Opened from the unboxing page: a full page, not a flyout over an empty room. */
+.settings-sidebar.settings-fullpage { width: 100%; max-width: 100%; box-shadow: none; }
+.settings-sidebar.settings-fullpage #settings-content,
+.settings-sidebar.settings-fullpage .settings-content { width: 100%; max-width: 680px; margin: 0 auto; box-sizing: border-box; }
+.settings-sidebar.settings-fullpage .settings-header { max-width: 680px; margin: 0 auto; box-sizing: border-box; width: 100%; }
+
+/* First-run guide + admin cards */
+.admin-quickstart-link:focus-visible { outline: 2px solid var(--sg-accent); outline-offset: 2px; border-radius: 4px; }
+.admin-tag-more[open] > .admin-tag-more-summary { margin-bottom: 8px; }
+.admin-link-bytes.ui-warn { color: #b25e00; }
+.admin-notify-step { margin: 4px 0; }

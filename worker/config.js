@@ -62,6 +62,11 @@ export function sanitizeTagInput(input, existing) {
 
 	if (typeof input.label === 'string') out.label = input.label.trim().slice(0, LIMITS.labelMax);
 
+	// Who can see whom inside the tag's room. 'doorbell': visitors only ever see
+	// and write to the owner. 'shared': everyone sees everyone (the old behaviour).
+	// A tag with no policy field is shared, so tags already sold keep working.
+	if (input.policy === 'doorbell' || input.policy === 'shared') out.policy = input.policy;
+
 	if (typeof input.mode === 'string' && ['fixed', 'daily', 'weekly'].includes(input.mode)) {
 		out.mode = input.mode;
 	}

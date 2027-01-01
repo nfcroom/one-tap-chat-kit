@@ -142,7 +142,7 @@ is my node**. Until you click, anyone who opens the address could claim it, so
 do this right after deployment, before sharing the address. After the click
 nobody else can claim the node.
 
-**Back up the owner key** from Settings → Node administration → Backup on the
+**Back up the owner key** from Settings → Node Admin → Account and backup on the
 device you claimed from. It is the only way back in if you lose that browser.
 
 ### If you deployed by hand
@@ -168,7 +168,7 @@ with the wrong name. This path is optional; buyers who use the Deploy button or
 
 ## 4. Make it yours
 
-Open **Settings → Node administration**. This panel only appears on the device
+Open **Settings → Node Admin**. This panel only appears on the device
 that claimed the node (or on a device that opened an owner link).
 
 Fill in **Your brand**:
@@ -201,15 +201,23 @@ rounds); backups made by earlier versions still open.
 **On a new phone or after clearing the browser:** open your node and tap
 **Node owner? Restore access** under the login form (it appears only on a claimed
 node, on a device that is not yet the owner). Choose the backup file, enter the
-passphrase, done. You can also copy an **owner link** (Settings → Owner
-credential → Copy owner link) on a device that is already the owner, and
+passphrase, done. You can also copy an **owner link** (Settings → Node Admin → Account and
+backup → Copy owner link) on a device that is already the owner, and
 open it once on the new device. Treat that link like a password.
+
+**Tapped your own tag on a new phone and see the visitor page?** That is expected:
+a browser that holds no owner credential is treated as a visitor, so you will see no
+notes. Just under the room title there is a small line, **I'm the owner — restore
+access**. Tap it, choose the backup file, enter the passphrase. The page reloads and
+you are back in the same room as the owner, with any notes left for you. The line
+shows only while the node says you are not the owner, and never on the owner's own
+devices.
 
 ---
 
 ## 5. Create a tag and write it once
 
-In **Settings → Node administration → NFC tags**, fill in **Tag name**
+In **Settings → Node Admin → NFC tags**, fill in **Tag name**
 (optional; you can tap one of the preset chips such as `Front desk` or
 `Room 301`) and click **Create a tag**. The name appears in the tag list and in
 phone alerts so you can tell your stickers apart; existing tags can be named
@@ -233,7 +241,7 @@ writes NDEF records.
 
 **If you claimed the node on a computer** (for example after `deploy.cmd`),
 the phone you write tags with is not the owner yet. Before you write, move the
-owner role to that phone: on the computer open Settings → Owner credential →
+owner role to that phone: on the computer open Settings → Node Admin → Account and backup →
 **Copy owner link**, send the link to yourself, and open it once on the phone
 (or restore your Owner Backup there). Treat the link like a password. A phone
 that is not the owner can still write a link you copied from the computer, with
@@ -356,8 +364,8 @@ no moderation service and no way to recall a link once it has been shared.
 ## 7. Classic rooms (no tag)
 
 You can still create a room by hand from the login form: a room name and a
-password of up to 15 characters each. Open **Settings → NFC Tap Link** to copy a
-classic link:
+password of up to 15 characters each. Open **Settings → Node Admin**, scroll to the
+folded **Classic room link** block and copy the classic link:
 
 ```
 https://your-node.your-subdomain.workers.dev/#room=myroom&pwd=K7mq2Zt
@@ -415,8 +423,9 @@ stays on the node for up to 7 days. To get a **phone alert the moment a note is
 left**, you do **not** need to touch the Cloudflare dashboard:
 
 1. Open your node in a browser on the device that claimed it, and open
-   **Settings → Node Admin → Message alerts** (the "从这里开始 / Start here"
-   strip is at the top of the admin tab).
+   **Settings → Node Admin → Message alerts**. The card has a 4-step guide
+   (install ntfy, subscribe, paste the link, test) and a **Generate a random
+   topic** button that fills in a hard-to-guess ntfy link for you.
 2. Pick a notification service and copy its **https** webhook link:
    - **ntfy (no account, Android + iPhone + desktop — recommended):** install
      the free [ntfy](https://ntfy.sh/) app, pick a long random topic name such
@@ -612,7 +621,7 @@ is not set up on this node". Guests who tap your tag go straight in.
 
 **Who is the owner?** The server checks a secret kept on your device, so a name
 like "Owner" gives nothing. To restore owner powers on another device, copy the
-**Owner credential** from **Settings → Owner credential**. Keep it private —
+**owner link / owner credential** from **Settings → Node Admin → Account and backup**. Keep it private —
 it is not part of the sticker link.
 Opening your own tag on the same device also keeps you the owner.
 
@@ -633,12 +642,49 @@ and clears the chat from memory.
 
 **Notes for later.** If you are alone in a room, a text message you send is
 encrypted in your browser and held by your Worker for up to 7 days (20 notes,
-1000 characters each). The next person to join receives it and the server
-deletes it straight away. It needs a room password of at least 8 characters.
+1000 characters each). Only the node owner receives it, when they next join;
+reading it does not delete it, so a refresh or a second device still shows it.
+It stays until the owner taps "Delete" next to it, or it expires. When the box
+holds 20 notes, new notes are refused (the visitor sees "mailbox full" and the
+owner gets one alert) until the owner deletes some. A visitor sees "left for
+later" only after the server confirms it stored the note; on a timeout or a
+refusal it says "not saved". It needs a room password of at least 8 characters.
 Photos and files are live only. The server can see that a note exists and how
-big it is, not what it says. Delivery is "at least once": the server removes a
-note only after the receiving browser has acknowledged it, so if the connection
-drops at the wrong moment the same note can appear twice, but it is not lost.
+big it is, not what it says. A note that cannot be decrypted is never deleted;
+it is kept until it expires.
+
+**Notes from earlier days.** A sticker that rotates its room every day keeps
+yesterday's visitors in yesterday's room. When the owner opens the sticker, the
+notes left in the other rooms of the past 7 days (up to 100 at a time) are
+fetched too, marked with their date, and deleted the same way, with "Delete". Only
+the sticker you opened is searched.
+
+**After a "Reset link".** Resetting stops the old link from working, but it does not
+throw away what visitors already left under it. For the next 7 days those notes are
+shown to you when you open the new link, marked "Left for you under an earlier link
+of this sticker", and deleted the same way. Reading them needs your master seed, so
+open the sticker on a device that has your owner backup restored; on a device with
+only an owner link they are reported as unreadable and stay on the server. Only the
+last 10 link versions are searched. If you want the old notes gone too, use **Reset
+and delete old notes** instead: it does the same reset and also deletes every note
+left under the old link, which cannot be undone.
+
+**Doorbell and shared stickers.** Each sticker has a "Who visitors can see" setting
+(under "More settings"):
+
+- **Doorbell** (the default for new stickers, recommended): a visitor sees only the
+  owner, and cannot see or reach anyone else who scanned at the same time; what they
+  write can only be read by the owner. The owner sees every visitor. With one visitor
+  the reply goes to them automatically; with two or more there is no default and
+  you tap a name in the member list first, so a reply is never sent to everyone.
+- **Shared** (stickers sold before this setting stay on it): everyone in the room
+  sees everyone, exactly as before.
+- Changing it applies at once to people already in the room. In a doorbell room a
+  visitor's message becomes a note when the owner is offline and goes straight to
+  the owner when he is online; if the owner drops offline at the instant a message
+  is sent, it is turned into a note instead of being lost.
+- In a doorbell room, pictures and files reach the owner only while he is online
+  (they cannot be left as notes).
 
 **Lost your owner access?** First restore your encrypted Owner backup: open the
 node and tap **Node owner? Restore access** under the login form (or use Node

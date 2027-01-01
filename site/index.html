@@ -428,11 +428,11 @@
       <p data-i18n="guide_p">Everything runs on infrastructure you own, under your own name. Nobody else can see your room, your password, or your messages.</p>
     </div>
 
-    <div class="wizard-nav" aria-hidden="true">
-      <div class="wizard-dots">
+    <div class="wizard-nav">
+      <div class="wizard-dots" aria-hidden="true">
         <span class="wizard-dot on"></span><span class="wizard-dot"></span><span class="wizard-dot"></span><span class="wizard-dot"></span>
       </div>
-      <span class="wizard-count" id="wizardCount">1 / 4</span>
+      <span class="wizard-count" id="wizardCount" role="status" aria-live="polite">1 / 4</span>
     </div>
 
     <article class="step">
@@ -505,7 +505,7 @@
               <li data-i18n-html="s3_faq2"><strong>Tapping the tag does nothing:</strong> enable NFC, keep the screen awake, remove thick metal cases, and confirm the tag holds a URL / URI record.</li>
               <li data-i18n-html="s3_faq3"><strong>Link truncated on the tag:</strong> use an NTAG215 tag, or use a shorter domain.</li>
               <li data-i18n-html="s3_faq4"><strong>“This tag link has expired”:</strong> raise the valid days in Node Admin → NFC tags.</li>
-              <li data-i18n-html="s3_faq5"><strong>Want a phone alert when someone leaves a message?</strong> Open <strong>Node Admin → Message alerts</strong>, paste an https link from ntfy, Bark or Discord, and press <strong>Send test notification</strong>. <a href="https://github.com/nfcroom/one-tap-chat-kit/blob/main/MANUAL-EN.md#message-alerts--setup-for-owners-recommended" target="_blank" rel="noopener">Full setup guide</a>.</li>
+              <li data-i18n-html="s3_faq5"><strong>Want a phone alert when someone leaves a message?</strong> Open <strong>Node Admin → Message alerts</strong>, paste an https link from ntfy, Bark or Discord, and press <strong>Send test notification</strong>. <a href="{{repo}}/blob/main/MANUAL-EN.md#message-alerts--setup-for-owners-recommended" target="_blank" rel="noopener">Full setup guide</a>.</li>
             </ul>
           </div>
         </details>
@@ -521,7 +521,7 @@
           <li data-i18n-html="s4_li1">Add your own <strong>terms</strong>, <strong>privacy policy</strong> links, and <strong>contact email</strong> in Node Admin. If you leave URLs blank, the app shows a built-in default notice with your brand name and contact address.</li>
           <li data-i18n-html="s4_li2">Starter policy templates are included in <code>docs/ACCEPTABLE-USE.md</code> and <code>docs/PRIVACY-POLICY.md</code> for adaptation.</li>
           <li data-i18n="s4_li3">Visitors can report a room from the app. Reports carry metadata only (room, time, fixed reason, a short address hash). Attaching message text is off unless you switch it on.</li>
-          <li data-i18n="s4_li4">Messages and files are live only: they are not kept, and there is no chat history. Someone who taps in later will not see what was sent before. Short text notes for later are kept encrypted until they are read, for up to 7 days.</li>
+          <li data-i18n="s4_li4">Messages and files are live only: they are not kept, and there is no chat history. Someone who taps in later will not see what was sent before. Short text notes for later are kept encrypted until the owner deletes them or they expire, for up to 7 days; reading one does not delete it.</li>
           <li data-i18n-html="s4_li5">Use <strong>Emergency shut-off</strong> in Node Admin anytime to disconnect everyone immediately and refuse new connections.</li>
         </ul>
         <div class="callout">
@@ -633,14 +633,14 @@
       s3_faq2: '<strong>Tapping the tag does nothing:</strong> enable NFC, keep the screen awake, remove thick metal cases, and confirm the tag holds a URL / URI record.',
       s3_faq3: '<strong>Link truncated on the tag:</strong> use an NTAG215 tag, or use a shorter domain.',
       s3_faq4: '<strong>“This tag link has expired”:</strong> raise the valid days in Node Admin → NFC tags.',
-      s3_faq5: '<strong>Want a phone alert when someone leaves a message?</strong> Open <strong>Node Admin → Message alerts</strong>, paste an https link from ntfy, Bark or Discord, and press <strong>Send test notification</strong>. <a href="https://github.com/nfcroom/one-tap-chat-kit/blob/main/MANUAL-EN.md#message-alerts--setup-for-owners-recommended" target="_blank" rel="noopener">Full setup guide</a>.',
+      s3_faq5: '<strong>Want a phone alert when someone leaves a message?</strong> Open <strong>Node Admin → Message alerts</strong>, paste an https link from ntfy, Bark or Discord, and press <strong>Send test notification</strong>. <a href="{{repo}}/blob/main/MANUAL-EN.md#message-alerts--setup-for-owners-recommended" target="_blank" rel="noopener">Full setup guide</a>.',
       s4_t: 'Operator responsibility & compliance',
       s4_time: '~ 1 min',
       s4_p: 'Once deployed, this node runs exclusively on your own Cloudflare account and under your own name. As the node operator, you are solely responsible for how your node is used and for complying with local laws.',
       s4_li1: 'Add your own <strong>terms</strong>, <strong>privacy policy</strong> links, and <strong>contact email</strong> in Node Admin. If you leave URLs blank, the app shows a built-in default notice with your brand name and contact address.',
       s4_li2: 'Starter policy templates are included in <code>docs/ACCEPTABLE-USE.md</code> and <code>docs/PRIVACY-POLICY.md</code> for adaptation.',
       s4_li3: 'Visitors can report a room from the app. Reports carry metadata only (room, time, fixed reason, a short address hash). Attaching message text is off unless you switch it on.',
-      s4_li4: 'Messages and files are live only: they are not kept, and there is no chat history. Someone who taps in later will not see what was sent before. Short text notes for later are kept encrypted until they are read, for up to 7 days.',
+      s4_li4: 'Messages and files are live only: they are not kept, and there is no chat history. Someone who taps in later will not see what was sent before. Short text notes for later are kept encrypted until the owner deletes them or they expire, for up to 7 days; reading one does not delete it.',
       s4_li5: 'Use <strong>Emergency shut-off</strong> in Node Admin anytime to disconnect everyone immediately and refuse new connections.',
       s4_callout: '<strong>Independent operation &amp; no legal advice.</strong> The software template and NFC hardware provider does not host, monitor, or control your node and assumes no liability for user-generated content.',
       priv_h3: 'Your data stays in your account',
@@ -702,14 +702,14 @@
       s3_faq2: '<strong>碰标签没反应：</strong>确认手机已开启 NFC、屏幕处于点亮状态、去掉厚金属手机壳，并确认写入的是 URL/URI 记录。',
       s3_faq3: '<strong>链接太长写不进标签：</strong>请使用 NTAG215 芯片标签，或绑定更短的自定义域名。',
       s3_faq4: '<strong>提示“标签链接已过期”：</strong>在“节点管理 → NFC 标签”中调大有效天数即可。',
-      s3_faq5: '<strong>想让手机立刻收到留言提醒？</strong>打开<strong>节点管理 → 留言提醒</strong>，粘贴 ntfy、Bark 或 Discord 的 https 链接并点<strong>发送测试通知</strong>。详见<a href="https://github.com/nfcroom/one-tap-chat-kit/blob/main/MANUAL-ZH.md#91-让节点所有者手机立刻收到留言提醒" target="_blank" rel="noopener">《中文说明书：留言提醒设置》</a>。',
+      s3_faq5: '<strong>想让手机立刻收到留言提醒？</strong>打开<strong>节点管理 → 留言提醒</strong>，粘贴 ntfy、Bark 或 Discord 的 https 链接并点<strong>发送测试通知</strong>。详见<a href="{{repo}}/blob/main/MANUAL-ZH.md#91-让节点所有者手机立刻收到留言提醒" target="_blank" rel="noopener">《中文说明书：留言提醒设置》</a>。',
       s4_t: '运营者独立责任与合规声明',
       s4_time: '约 1 分钟',
       s4_p: '部署完成后，该节点完全运行在你个人的 Cloudflare 账号与域名下。作为节点运营方，你需自行决定使用规则并独立承担所在地法律法规要求的合规责任。',
       s4_li1: '在节点管理中填写你自己的<strong>使用条款链接</strong>、<strong>隐私政策链接</strong>与<strong>联系邮箱</strong>。即使留空链接，应用也会内置展示带你的品牌名与联系方式的默认合规说明。',
       s4_li2: '源码仓库内的 <code>docs/ACCEPTABLE-USE.md</code> 与 <code>docs/PRIVACY-POLICY.md</code> 提供了可修改的政策模板。',
       s4_li3: '访客可在应用内举报问题房间。举报默认只带元数据（房间标识、时间、固定原因、简短地址哈希）；附带消息文本默认关闭，需节点所有者手动开启。',
-      s4_li4: '消息和文件只在实时传递，不会保存，也没有聊天记录：之后才碰标签进来的人看不到之前发过的内容。给之后的人留的短文字留言会加密保存，读取前最长保留 7 天。',
+      s4_li4: '消息和文件只在实时传递，不会保存，也没有聊天记录：之后才碰标签进来的人看不到之前发过的内容。给之后的人留的短文字留言会加密保存，直到所有者删除或到期，最长 7 天；被读取并不会删除它。',
       s4_li5: '如遇异常，可在节点管理中使用<strong>紧急关闭</strong>功能，立即断开所有人连接并拒绝新访问。',
       s4_callout: '<strong>独立运营与免责声明：</strong>软件模板与 NFC 硬件提供方不托管、不监控、不介入你的节点运行，亦不对任何用户产生的内容承担责任。本页内容不构成法律建议。',
       priv_h3: '数据只留在你自己的账号里',
@@ -721,6 +721,22 @@
       wiz_done: '完成'
     }
   };
+
+  // Links into the kit's own documents are written as {{repo}}/blob/main/FILE and
+  // filled in from config.js, so no account name is built into this page. With no
+  // repository configured they become inert (#) instead of pointing anywhere.
+  var repoBase = (cfg.deployRepo || '').toString().trim();
+  repoBase = repoBase ? 'https://github.com/' + repoBase : '';
+  function fillRepo(html) {
+    var out = html.replace(/\{\{repo\}\}([^"']*)/g, function (_, rest) { return repoBase ? repoBase + rest : '#'; });
+    // No repository configured: the link goes nowhere, so it must not open a blank tab.
+    if (!repoBase) {
+      out = out.replace(/<a ([^>]*href="#"[^>]*)>/g, function (_, attrs) {
+        return '<a ' + attrs.replace(/\s*target="_blank"/g, '').replace(/\s*rel="noopener"/g, '') + '>';
+      });
+    }
+    return out;
+  }
 
   var curLang = ((navigator.language || '').toLowerCase().indexOf('zh') === 0) ? 'zh' : 'en';
   function applyLang(lang) {
@@ -734,7 +750,7 @@
     });
     document.querySelectorAll('[data-i18n-html]').forEach(function (el) {
       var k = el.getAttribute('data-i18n-html');
-      if (dict[k] !== undefined) el.innerHTML = dict[k];
+      if (dict[k] !== undefined) el.innerHTML = fillRepo(dict[k]);
     });
     document.querySelectorAll('[data-i18n-aria]').forEach(function (el) {
       var k = el.getAttribute('data-i18n-aria');
@@ -841,8 +857,8 @@
     wizPrev.addEventListener('click', function () { showStep(wizIndex - 1); });
     wizNext.addEventListener('click', function () {
       if (wizIndex === steps.length - 1) {
-        var guide = document.getElementById('guide');
-        if (guide && typeof guide.scrollIntoView === 'function') guide.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        // "Done": back to the first step, so the guide can be read again from the top.
+        showStep(0);
         return;
       }
       showStep(wizIndex + 1);

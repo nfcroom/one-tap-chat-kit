@@ -10,6 +10,7 @@ import { showAlert } from './util.dialog.js';
 import { readOwnerBackup } from './util.backup.js';
 import { isValidMasterSeed, setMasterSeed, hasMasterSeed } from './util.seed.js';
 import { isValidOwnerSecret, saveOwnerSecret, getOwnerSecret } from './util.roomkeys.js';
+import { buildTagLink } from './util.tags.js';
 
 // Decrypt a backup and install it on this device. Returns
 //   { seed: true, owner: true }  everything restored and accepted by the node
@@ -63,6 +64,8 @@ function ensureStyles() {
 		.restore-entry { display: block; margin: 14px auto 0; padding: 6px 10px; border: 0; background: transparent;
 			color: var(--color-label-secondary, #6e6e73); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
 		.restore-entry:hover { color: var(--color-accent, #007aff); }
+		.owner-entry-bar { flex: 0 0 auto; text-align: center; padding: 2px 12px; }
+		.owner-entry-bar .restore-entry { margin: 0; padding: 4px 8px; font-size: 12.5px; }
 		.restore-dialog .restore-field { box-sizing: border-box; width: 100%; padding: 11px 12px; margin: 6px 0 10px; font: inherit; font-size: 14px;
 			color: var(--sys-text, inherit); background: var(--sys-field-grouped, #f2f2f7); border: 1px solid transparent; border-radius: 10px; outline: 0; }
 		.restore-dialog .restore-field:focus { border-color: var(--color-accent, #007aff); box-shadow: 0 0 0 3px var(--sys-ring, rgba(0,122,255,.2)); }
@@ -130,6 +133,11 @@ export function openRestoreDialog(opts = {}) {
 			await showAlert(r.owner
 				? t('restore.ok', 'Owner access restored on this device.')
 				: t('restore.seed_only', 'Your tag links are restored, but this node no longer accepts that owner key (it was reset). Use a new CLAIM_TOKEN together with RESET_OWNER to take the node back.'));
+			// The reload below drops the page's memory, and a tag link's key is wiped from the
+			// address bar as soon as it is read. A caller that came from a tag room can ask
+			// for that visit to be remembered once (see stashTagVisit), so the owner lands
+			// back in the same room instead of on the login page.
+			if (typeof opts.beforeReload === 'function') { try { opts.beforeReload(); } catch (e2) { /* the reload still happens */ } }
 			window.location.reload();
 		} catch (e) {
 			go.disabled = false;
@@ -170,6 +178,90 @@ export async function mountRestoreEntry() {
 	btn.textContent = t('restore.entry', 'Node owner? Restore access');
 	btn.onclick = () => openRestoreDialog();
 	form.parentNode.insertBefore(btn, form.nextSibling);
+}
+
+// ---- Owner on a visitor page (plan V1.5) ------------------------------------
+//
+// The owner who taps their own tag with a browser that has no owner credential is
+// joined as a visitor: no notes, nothing to tell them why. A small permanent line
+// under the room title (only while the server says "you are not the owner") opens
+// the same restore dialog the login page has.
+
+const RESUME_KEY = 'nfc_resume_visit';
+const RESUME_TTL_MS = 10 * 60 * 1000;
+const RESUME_HASH = /^#t=[A-Za-z0-9_-]{4,24}&k=[A-Za-z0-9_-]{8,64}&v=\d{1,4}$/;
+
+// Remember the tag this tab is on, for the single reload that follows a restore.
+// sessionStorage: this tab only, gone when it closes. Returns false if it could not.
+export function stashTagVisit(tag) {
+	try {
+		if (!tag || !tag.tagId || !tag.tagKey) return false;
+		const url = buildTagLink(tag.tagId, tag.tagKey, window.location.origin, tag.version || 1, { bottles: false });
+		const hash = url.slice(url.indexOf('#'));
+		if (!RESUME_HASH.test(hash)) return false;
+		sessionStorage.setItem(RESUME_KEY, JSON.stringify({ h: hash, at: Date.now() }));
+		return true;
+	} catch (e) {
+		return false;
+	}
+}
+
+// One use, then it is gone: returns the remembered "#t=…" fragment, or ''.
+export function takeStashedTagHash() {
+	let raw = null;
+	try { raw = sessionStorage.getItem(RESUME_KEY); sessionStorage.removeItem(RESUME_KEY); } catch (e) { return ''; }
+	if (!raw) return '';
+	try {
+		const v = JSON.parse(raw);
+		if (!v || typeof v.h !== 'string' || !RESUME_HASH.test(v.h)) return '';
+		if (!(Date.now() - Number(v.at) <= RESUME_TTL_MS)) return '';
+		return v.h;
+	} catch (e) {
+		return '';
+	}
+}
+
+// At start-up, with no fragment of its own: put the remembered tag link back so the
+// normal tag entry runs exactly as on a fresh tap. Returns true if it did.
+export function resumeStashedTagVisit() {
+	if (typeof window === 'undefined' || (window.location.hash && window.location.hash.length > 1)) return false;
+	const h = takeStashedTagHash();
+	if (!h) return false;
+	try {
+		window.history.replaceState(null, '', window.location.pathname + window.location.search + h);
+		return true;
+	} catch (e) {
+		return false;
+	}
+}
+
+// Whether the visitor-page line is due for this room: a tag room, the server has
+// answered, and the server says this connection is not the owner.
+export function ownerEntryWanted(rd) {
+	return !!(rd && rd.tag && rd.tag.tagKey && rd.ownerChecked === true && rd.isOwner !== true);
+}
+
+// Create, keep or remove the line for the room on screen. Safe to call often.
+export function syncOwnerEntry(rd) {
+	if (typeof document === 'undefined') return;
+	const header = document.getElementById('main-header');
+	let bar = document.getElementById('owner-entry-bar');
+	if (!header || !header.parentNode || !ownerEntryWanted(rd)) { if (bar) bar.remove(); return; }
+	ensureStyles();
+	if (!bar) {
+		bar = document.createElement('div');
+		bar.id = 'owner-entry-bar';
+		bar.className = 'owner-entry-bar';
+		const btn = document.createElement('button');
+		btn.type = 'button';
+		btn.id = 'owner-entry';
+		btn.className = 'restore-entry';
+		bar.appendChild(btn);
+		header.parentNode.insertBefore(bar, header.nextSibling);
+	}
+	const btn = bar.firstChild;
+	btn.textContent = t('restore.visitor_entry', "I'm the owner — restore access");
+	btn.onclick = () => openRestoreDialog({ beforeReload: () => stashTagVisit(rd.tag) });
 }
 
 // Called after an owner link was opened on a device without the seed.

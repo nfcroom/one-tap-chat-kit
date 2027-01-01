@@ -114,10 +114,11 @@ await test('file send strips the local room handle before the message goes on th
 });
 
 // Count of innerHTML / insertAdjacentHTML assignments per file, as reviewed in 4.3.9.
+// 4.3.22: util.settings.js +1 = the 'what others see' avatar preview (same generated, script-stripped SVG as the self preview).
 // Adding one is allowed; it must be reviewed (escape every dynamic value) and the number raised here.
 const REVIEWED_SINKS = {
 	'chat.js': 4, 'main.js': 1, 'room.js': 3, 'ui.js': 7, 'util.admin.js': 3, 'util.avatar.js': 1,
-	'util.dialog.js': 1, 'util.dom.js': 1, 'util.fileUpload.js': 3, 'util.flow.js': 1, 'util.image.js': 1, 'util.settings.js': 2
+	'util.dialog.js': 1, 'util.dom.js': 1, 'util.fileUpload.js': 3, 'util.flow.js': 1, 'util.image.js': 1, 'util.settings.js': 3
 };
 await test('innerHTML sinks are exactly the reviewed ones', () => {
 	const found = {};

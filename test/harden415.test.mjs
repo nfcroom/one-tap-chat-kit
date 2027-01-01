@@ -43,16 +43,20 @@ await test('no personal handle or old brand string anywhere in the shipped tree 
 	assert.deepEqual(hits, []);
 });
 
-await test('one repository name: config, workflow upstream and both workflow gates agree; portable link points at this version', () => {
+await test('repository name lives in one place: site/config.js (empty, or owner/repo with a matching portable link); the workflow names no account', () => {
 	const cfg = read('site/config.js');
-	const repo = (cfg.match(/deployRepo:\s*'([^']+)'/) || [])[1];
-	assert.match(repo || '', /^[a-z0-9-]+\/[a-z0-9._-]+$/i, 'deployRepo must be owner/repo');
+	const repo = (cfg.match(/deployRepo:\s*'([^']*)'/) || [null, null])[1];
+	assert.notEqual(repo, null, 'deployRepo key must exist');
+	const link = (cfg.match(/portableUrl:\s*'([^']*)'/) || [null, null])[1];
+	assert.notEqual(link, null, 'portableUrl key must exist');
 	const wf = read('.github/workflows/portable-bundle.yml');
-	assert.equal((wf.match(/UPSTREAM:\s*(\S+)/) || [])[1], repo, 'workflow UPSTREAM');
-	assert.ok(wf.includes("github.repository == '" + repo + "'"), 'workflow repository gate');
-	assert.ok(read('test/v42.test.mjs').includes(repo.split('/')[0] + '\\/' + repo.split('/')[1]), 'v42 gate test');
+	assert.ok(!/UPSTREAM:\s*\S+\/\S+/.test(wf), 'workflow must not hold a repository name');
+	assert.ok(wf.includes('vars.PORTABLE_UPSTREAM == github.repository'), 'workflow repository gate must read the PORTABLE_UPSTREAM variable');
+	assert.ok(!/github\.repository == '/.test(wf), 'workflow must not compare against a literal repository');
+	if (repo === '') { assert.equal(link, '', 'portableUrl must be empty while deployRepo is empty'); return; }
+	assert.match(repo, /^[a-z0-9-]+\/[a-z0-9._-]+$/i, 'deployRepo must be owner/repo');
 	const version = JSON.parse(read('package.json')).version;
-	const link = (cfg.match(/portableUrl:\s*'([^']+)'/) || [])[1] || '';
+	if (link === '') return;
 	// A Release must exist before config.js points at it. Never require the link
 	// to match the in-development package.json version — doing so caused three
 	// 404s on the live setup page. It must be a well-formed asset of this repo

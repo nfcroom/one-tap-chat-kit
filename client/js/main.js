@@ -1,6 +1,7 @@
 // 导入 NodeCrypt 模块（加密功能模块）
 // Import the NodeCrypt module (used for encryption)
 import './NodeCrypt.js';
+import { getSavedName } from './util.profile.js';
 
 // 从 util.file.js 中导入设置文件发送的函数
 // Import setupFileSend function from util.file.js
@@ -69,7 +70,9 @@ import {
 	activeRoomIndex,   // 当前激活的房间索引 / Index of the active room
 	joinRoom,          // 加入房间的函数 / Function to join a room
 	joinTagRoom,       // 加入由稳定标签派生的房间 / Join a tag-derived room
-	leaveOfflineMessage // 留言给之后上线的人 / Leave a message for later
+	leaveOfflineMessage, // 留言给之后上线的人 / Leave a message for later
+	doorbellNeedsTarget, // 门铃型：房主有多位访客时必须先选回复对象 / Doorbell: owner must pick a reply target
+	trackDoorbellText    // 门铃型：访客文字消息的送达回执 / Doorbell: delivery receipt for a visitor's text
 } from './room.js';
 
 // 从 chat.js 中导入聊天功能相关的函数
@@ -172,6 +175,7 @@ window.addEventListener('DOMContentLoaded', () => {
 	// 阻止用户输入用户名、房间名和密码时输入空格
 	// Prevent space input for username, room name, and password fields
 	preventSpaceInput($id('userName'));
+	{ const un = $id('userName'); if (un && !un.value) un.value = getSavedName(); }
 	preventSpaceInput($id('roomName'));
 	preventSpaceInput($id('password'));
 	
@@ -270,6 +274,10 @@ window.addEventListener('DOMContentLoaded', () => {
 				} else {
 					// 公共频道图片消息发送
 					// Send image message to public channel
+					if (doorbellNeedsTarget(rd)) {
+						addSystemMsg(t('system.doorbell_pick', 'Several visitors are here. Tap a name in the member list to choose who you are replying to.'));
+						return;      // keep the pictures and text
+					}
 					if (rd.alone) {
 						addSystemMsg(t('system.alone_no_media', 'Photos and files can only be sent while someone else is in the room.'));
 						return;
@@ -320,17 +328,31 @@ window.addEventListener('DOMContentLoaded', () => {
 						addMsg(text);
 						const bubbles = document.querySelectorAll('#chat-area .bubble.me .bubble-meta');
 						const last = bubbles[bubbles.length - 1];
+						const baseMeta = last ? last.textContent : '';
 						if (last) {
-							last.textContent += ' · ' + t('ui.left_for_later', 'left for later');
+							// Not "left for later" yet: that is shown only when the Worker confirms it stored the note.
+							last.textContent = baseMeta + ' · ' + t('ui.mail_saving', 'saving…');
 							// The longer meta line needs room, or a short message ("ok") wraps it onto the text.
 							const bubble = last.closest('.bubble');
 							if (bubble) bubble.classList.add('bubble-note');
 						}
+						left.done.then((res) => {
+							if (last && last.isConnected) last.textContent = baseMeta + ' · ' + (res.ok ? t('ui.left_for_later', 'left for later') : t('ui.mail_unsaved', 'not saved'));
+							if (!res.ok && roomsData[activeRoomIndex] === rd) addSystemMsg(res.msg);
+						});
 					} else {
-						if (rd.chat.sendChannelMessage('text', text) !== true) {
+						if (doorbellNeedsTarget(rd)) {
+							addSystemMsg(t('system.doorbell_pick', 'Several visitors are here. Tap a name in the member list to choose who you are replying to.'));
+							return; // keep the text in the box; nothing is broadcast
+						}
+						// A doorbell visitor asks for a receipt, so a message sent just as the
+						// owner drops offline is left as a note instead of vanishing.
+						const reqId = (!rd.isOwner && rd.policy === 'doorbell') ? 'm' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) : undefined;
+						if (rd.chat.sendChannelMessage('text', text, reqId) !== true) {
 							addSystemMsg(t('system.send_failed', 'Not sent. Check your connection and try again.'));
 							return; // keep the text in the box
 						}
+						if (reqId) trackDoorbellText(rd, reqId, text);
 						addMsg(text);
 					}				}
 			}
@@ -404,6 +426,10 @@ window.addEventListener('DOMContentLoaded', () => {
 			} else {
 				// 公共频道文件发送
 				// Send file to public channel
+				if (doorbellNeedsTarget(rd)) {
+					addSystemMsg(t('system.doorbell_pick', 'Several visitors are here. Tap a name in the member list to choose who you are replying to.'));
+					return false;
+				}
 				ok = rd.chat.sendChannelMessage(msgWithUser.type, msgWithUser) === true;
 				// 添加到自己的聊天记录
 				if (ok && msgWithUser.type === 'file_start') {

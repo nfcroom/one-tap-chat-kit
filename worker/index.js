@@ -28,6 +28,7 @@ import { createLimiter, admit, utf8Length } from './limiter.js';
 // a second note in a parking/moving-car situation must never be swallowed.
 const NOTIFY_COOLDOWN_MS = 10 * 60 * 1000;
 const MAIL_NOTIFY_COOLDOWN_MS = 60 * 1000;
+const MAIL_FULL_NOTIFY_COOLDOWN_MS = 60 * 60 * 1000;
 
 // One webhook payload that Discord (content), Slack (text) and Bark (body/title)
 // all understand. Never includes a password or message plaintext. ntfy's
@@ -45,11 +46,82 @@ function parseNotifyUrl(raw) {
 	let u;
 	try { u = new URL(s); } catch (e) { return null; }
 	if (u.protocol !== 'https:' || u.username || u.password) return null;
-	const h = u.hostname.toLowerCase();
-	if (h === 'localhost' || h.endsWith('.localhost') || h === '[::1]' ||
-		/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) ||
-		/^169\.254\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h)) return null;
+	if (isInternalHost(u.hostname)) return null;
 	return u.toString();
+}
+
+// Hosts an alert must never be sent to: this machine, private and shared
+// address space, link-local, multicast, reserved, and names that only mean
+// something inside a network. The URL parser has already turned decimal, hex and
+// octal IPv4 spellings (2130706433, 0x7f.1) into dotted form, so one check covers
+// them. A public DNS name that *resolves* to a private address cannot be seen
+// here; Cloudflare Workers also cannot reach a buyer's own network, so this is a
+// second line of defence, not the only one.
+const INTERNAL_SUFFIXES = ['localhost', 'local', 'internal', 'lan', 'home', 'home.arpa', 'localdomain', 'corp', 'intranet', 'private'];
+
+function isPrivateIPv4(a, b, c) {
+	return a === 0 || a === 10 || a === 127 || a >= 224 ||
+		(a === 100 && b >= 64 && b <= 127) ||
+		(a === 169 && b === 254) ||
+		(a === 172 && b >= 16 && b <= 31) ||
+		(a === 192 && b === 168) ||
+		(a === 192 && b === 0 && c === 0) ||
+		(a === 198 && (b === 18 || b === 19));
+}
+
+function expandIPv6(h) {
+	// h has no brackets. Returns 8 numbers or null.
+	let s = h.split('%')[0];
+	let tail = [];
+	const v4 = s.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+	if (v4) {
+		const o = v4.slice(1).map(Number);
+		if (o.some((n) => n > 255)) return null;
+		s = s.slice(0, v4.index) + ((o[0] << 8) | o[1]).toString(16) + ':' + ((o[2] << 8) | o[3]).toString(16);
+	}
+	const halves = s.split('::');
+	if (halves.length > 2) return null;
+	const head = halves[0] ? halves[0].split(':') : [];
+	tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+	let groups;
+	if (halves.length === 2) {
+		const missing = 8 - head.length - tail.length;
+		if (missing < 0) return null;
+		groups = head.concat(Array(missing).fill('0'), tail);
+	} else groups = head;
+	if (groups.length !== 8) return null;
+	const nums = groups.map((g) => (/^[0-9a-f]{1,4}$/i.test(g) ? parseInt(g, 16) : NaN));
+	return nums.some(Number.isNaN) ? null : nums;
+}
+
+function isInternalHost(hostname) {
+	const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
+	if (!h) return true;
+	if (h.startsWith('[') && h.endsWith(']')) {
+		const g = expandIPv6(h.slice(1, -1));
+		if (!g) return true;                                   // cannot read it: refuse
+		const [g0, g1, g2, g3, g4, g5, g6, g7] = g;
+		const embedded = (hi, lo) => isPrivateIPv4(hi >> 8, hi & 255, lo >> 8);
+		if (g.every((x) => x === 0)) return true;              // ::
+		if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0 && g6 === 0 && g7 === 1) return true;   // ::1
+		if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) return embedded(g6, g7);   // ::ffff:a.b.c.d
+		if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return true;                   // ::a.b.c.d (deprecated)
+		if (g0 === 0x64 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return embedded(g6, g7); // NAT64
+		if (g0 === 0x2002) return embedded(g1, g2);            // 6to4 carries an IPv4 address
+		if ((g0 & 0xfe00) === 0xfc00) return true;             // fc00::/7 unique local
+		if ((g0 & 0xffc0) === 0xfe80) return true;             // fe80::/10 link-local
+		if ((g0 & 0xff00) === 0xff00) return true;             // multicast
+		if (g0 === 0x2001 && g1 === 0x0db8) return true;       // documentation
+		return false;
+	}
+	const v4 = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+	if (v4) {
+		const o = v4.slice(1).map(Number);
+		if (o.some((n) => n > 255)) return true;
+		return isPrivateIPv4(o[0], o[1], o[2]);
+	}
+	if (!h.includes('.')) return true;                         // "intranet", "nas": a name only a LAN knows
+	return INTERNAL_SUFFIXES.some((suffix) => h === suffix || h.endsWith('.' + suffix));
 }
 
 function isNtfyWebhook(u) {
@@ -62,12 +134,30 @@ function isNtfyWebhook(u) {
 		label === 'ntfy' || label.startsWith('ntfy-') || label.endsWith('-ntfy'));
 }
 
+const NOTIFY_TIMEOUT_MS = 5000;
+
 async function sendNotify(hookUrl, text, title) {
 	const u = new URL(hookUrl);
-	const res = await fetch(hookUrl, isNtfyWebhook(u)
-		? { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8', Title: title }, body: text }
-		: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(notifyPayload(text, title)) });
-	return { ok: res.ok, status: res.status };
+	// HTTP header values must be Latin-1 (ByteString): a Chinese tag name or an
+	// em dash in "Title" makes fetch/Headers throw, and the alert is lost.
+	// So the ntfy Title is fixed ASCII and the full wording travels in the body.
+	const init = isNtfyWebhook(u)
+		? { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8', Title: 'NFC chat' }, body: title && title !== text ? `${title}\n${text}` : text }
+		: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(notifyPayload(text, title)) };
+	// An alert goes to the one address the owner saved: a redirect (to somewhere
+	// the owner never typed) is an error, and a slow endpoint cannot hold a Worker
+	// request open for long.
+	init.redirect = 'error';
+	const ctrl = new AbortController();
+	const timer = setTimeout(() => ctrl.abort(), NOTIFY_TIMEOUT_MS);
+	init.signal = ctrl.signal;
+	try {
+		const res = await fetch(hookUrl, init);
+		try { if (res.body && typeof res.body.cancel === 'function') res.body.cancel(); } catch (e) { /* nothing to free */ }
+		return { ok: res.ok, status: res.status };
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 // Alerts follow the language the owner had selected when they saved the link.
@@ -77,6 +167,8 @@ const NOTIFY_COPY = {
 		mail: (l, h) => l ? `${l} — Someone left a message` : `Someone left a message in room #${h}`,
 		tap: (l, h) => l ? `${l} — Someone tapped your NFC tag` : `Someone tapped your NFC tag, room #${h}`,
 		mailTitle: (l) => l ? `New message — ${l}` : 'New message left for you',
+		full: (l, h) => l ? `${l} — Your message box is full, visitors cannot leave more. Delete some notes.` : `Your message box is full (room #${h}), visitors cannot leave more. Delete some notes.`,
+		fullTitle: (l) => l ? `Message box full — ${l}` : 'Message box full',
 		tapTitle: (l) => l ? `NFC tap — ${l}` : 'Someone tapped your NFC tag',
 		test: ['Test notification — message alerts are working on your node.', 'Message alert test']
 	},
@@ -84,6 +176,8 @@ const NOTIFY_COPY = {
 		mail: (l, h) => l ? `「${l}」有人给你留了离线留言` : `有人给你留了离线留言（房间 #${h}）`,
 		tap: (l, h) => l ? `「${l}」有人碰了你的 NFC 贴纸` : `有人碰了你的 NFC 贴纸（房间 #${h}）`,
 		mailTitle: (l) => l ? `新留言 — ${l}` : '你有新的离线留言',
+		full: (l, h) => l ? `「${l}」留言信箱已满，访客无法再留言，请清理旧留言` : `留言信箱已满（房间 #${h}），访客无法再留言，请清理旧留言`,
+		fullTitle: (l) => l ? `信箱已满 — ${l}` : '留言信箱已满',
 		tapTitle: (l) => l ? `NFC 触碰 — ${l}` : '有人碰了你的 NFC 贴纸',
 		test: ['测试通知：留言提醒已配置成功。', '留言提醒测试']
 	},
@@ -91,6 +185,8 @@ const NOTIFY_COPY = {
 		mail: (l, h) => l ? `${l} — Alguien dejó un mensaje` : `Alguien dejó un mensaje en la sala #${h}`,
 		tap: (l, h) => l ? `${l} — Alguien tocó tu etiqueta NFC` : `Alguien tocó tu etiqueta NFC, sala #${h}`,
 		mailTitle: (l) => l ? `Nuevo mensaje — ${l}` : 'Nuevo mensaje recibido',
+		full: (l, h) => l ? `${l} — Tu buzón está lleno; los visitantes no pueden dejar más. Borra mensajes.` : `Tu buzón está lleno (sala #${h}); los visitantes no pueden dejar más. Borra mensajes.`,
+		fullTitle: (l) => l ? `Buzón lleno — ${l}` : 'Buzón lleno',
 		tapTitle: (l) => l ? `Toque NFC — ${l}` : 'Alguien tocó tu etiqueta NFC',
 		test: ['Notificación de prueba: los avisos de mensajes funcionan en tu nodo.', 'Prueba de aviso de mensajes']
 	},
@@ -98,6 +194,8 @@ const NOTIFY_COPY = {
 		mail: (l, h) => l ? `${l} — Quelqu'un a laissé un message` : `Quelqu'un a laissé un message dans le salon #${h}`,
 		tap: (l, h) => l ? `${l} — Quelqu'un a touché votre tag NFC` : `Quelqu'un a touché votre tag NFC, salon #${h}`,
 		mailTitle: (l) => l ? `Nouveau message — ${l}` : 'Nouveau message pour vous',
+		full: (l, h) => l ? `${l} — Votre boîte est pleine ; les visiteurs ne peuvent plus laisser de message. Supprimez des messages.` : `Votre boîte est pleine (salon #${h}) ; les visiteurs ne peuvent plus laisser de message. Supprimez des messages.`,
+		fullTitle: (l) => l ? `Boîte pleine — ${l}` : 'Boîte de messages pleine',
 		tapTitle: (l) => l ? `Toucher NFC — ${l}` : "Quelqu'un a touché votre tag NFC",
 		test: ["Notification de test : les alertes de messages fonctionnent sur votre nœud.", "Test d'alerte de message"]
 	},
@@ -105,6 +203,8 @@ const NOTIFY_COPY = {
 		mail: (l, h) => l ? `${l} — Jemand hat eine Nachricht hinterlassen` : `Jemand hat eine Nachricht im Raum #${h} hinterlassen`,
 		tap: (l, h) => l ? `${l} — Jemand hat Ihr NFC-Tag berührt` : `Jemand hat Ihr NFC-Tag berührt, Raum #${h}`,
 		mailTitle: (l) => l ? `Neue Nachricht — ${l}` : 'Neue Nachricht für Sie',
+		full: (l, h) => l ? `${l} — Ihr Postfach ist voll; Besucher können nichts mehr hinterlassen. Bitte Nachrichten löschen.` : `Ihr Postfach ist voll (Raum #${h}); Besucher können nichts mehr hinterlassen. Bitte Nachrichten löschen.`,
+		fullTitle: (l) => l ? `Postfach voll — ${l}` : 'Postfach voll',
 		tapTitle: (l) => l ? `NFC-Tag — ${l}` : 'Jemand hat Ihr NFC-Tag berührt',
 		test: ['Testbenachrichtigung: Nachrichtenmeldungen funktionieren auf Ihrem Knoten.', 'Test einer Nachrichtenmeldung']
 	}
@@ -123,7 +223,13 @@ const TAG_PROOF_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 // whether a tag has one.
 function adminTagView(tag) {
 	const { proofHash, ...rest } = tag || {};
-	return Object.assign(rest, { proofSet: !!proofHash });
+	return Object.assign(rest, { proofSet: !!proofHash, policy: tagPolicy(tag) });
+}
+
+// A tag without a policy field is shared: tags written before the field existed
+// must behave exactly as before.
+function tagPolicy(tag) {
+	return tag && tag.policy === 'doorbell' ? 'doorbell' : 'shared';
 }
 
 // A tag's proof is derived by the owner's browser from the tag key. The Worker
@@ -202,10 +308,136 @@ async function findProtectedTagByRoomHash(storage, roomHash) {
 const MAX_CONN_TOTAL = 300;
 const MAX_CHANNELS = 100;
 
-// Offline messages ("mailbox"): ciphertext only, deleted once read.
+// Offline messages ("mailbox"): ciphertext only. Reading a note does not
+// delete it: only the node owner deletes, or it expires after the TTL.
 const MAILBOX_MAX = 20;
-const MAILBOX_MAX_CHARS = 6000;
+// The Worker only sees ciphertext. The client allows 1000 characters; the worst
+// case after JSON escaping and base64 is about 8.2k, so the limit is 9000
+// (test/harden423.test.mjs seals the worst case and checks it fits).
+const MAILBOX_MAX_CHARS = 9000;
 const MAILBOX_TTL_MS = 7 * 24 * 3600 * 1000;
+// Owner-side lookback: notes left in earlier rotation periods of a tag. It is
+// bounded by how long a note lives (the TTL) and by 60 periods, and it does NOT
+// depend on the tag's validDays: a visitor can no longer join an old room, but
+// the owner can still read what was left there until it expires.
+const MAILBOX_HISTORY_MAX_PERIODS = 60;
+const MAILBOX_HISTORY_MAX_ITEMS = 100;
+const MAILBOX_HISTORY_COOLDOWN_MS = 3000;
+
+// "Reset link" raises the tag's version, so the notes left under the old link sit in
+// rooms the new link never opens. The owner's browser can still read them (the tag key
+// of every version is derived from the owner's master seed, which the backup carries),
+// so the Worker lists them too. A version the Worker saw retired more than a note's
+// lifetime ago cannot hold a live note, and neither can any version below it.
+const MAILBOX_MAX_UNKNOWN_VERSIONS = 200;
+const MAILBOX_HISTORY_MAX_PROBES = 300;
+const MAILBOX_HISTORY_MAX_LIST = 4000;
+const MAILBOX_RETIRED_MARGIN_MS = 3600 * 1000;
+const MAILBOX_RETIRED_KEEP = 20;
+// Editing a tag's rotation (period, timezone, rollover hour, fixed or not) changes
+// which room a given moment maps to, so notes left under the old setting would be
+// out of reach. The old setting is kept for as long as such a note can live.
+const MAILBOX_ROTATIONS_KEEP = 5;
+
+// Same signature = same room for the same moment.
+function rotationSignature(src) {
+	if (!src || src.mode === 'fixed' || !Number(src.rotationHours)) return 'fixed';
+	return [Number(src.rotationHours), Number(src.tzOffsetMinutes) || 0, Number(src.rotateHour) || 0].join('|');
+}
+
+function pruneRotations(list, nowMs) {
+	return (Array.isArray(list) ? list : [])
+		.filter((r) => r && Number.isFinite(r.until) && nowMs - r.until <= MAILBOX_TTL_MS + MAILBOX_RETIRED_MARGIN_MS)
+		.slice(-MAILBOX_ROTATIONS_KEEP);
+}
+
+// Called when a tag is edited: keep the setting being replaced if it changes rooms.
+function recordRotationChange(tag, existing, nowMs) {
+	const kept = pruneRotations(existing.rotations, nowMs);
+	if (rotationSignature(existing) !== rotationSignature(tag)) {
+		kept.push({
+			mode: existing.mode || 'daily',
+			rotationHours: Number(existing.rotationHours) || 0,
+			tzOffsetMinutes: Number(existing.tzOffsetMinutes) || 0,
+			rotateHour: Number(existing.rotateHour) || 0,
+			until: nowMs
+		});
+	}
+	const out = kept.slice(-MAILBOX_ROTATIONS_KEEP);
+	if (out.length) tag.rotations = out; else delete tag.rotations;
+}
+
+// Versions below the current one that may still hold a live note, newest first.
+// Unrecorded versions (older tags, or more resets than records kept) are probed,
+// up to a bound; `cut` says the bound was hit.
+function oldVersionCandidates(tag, nowMs) {
+	const cur = Number(tag.version) || 1;
+	const known = new Map();
+	for (const r of (Array.isArray(tag.retired) ? tag.retired : [])) {
+		if (r && Number.isInteger(r.v) && Number.isFinite(r.at)) known.set(r.v, r.at);
+	}
+	const expired = (at) => nowMs - at > MAILBOX_TTL_MS + MAILBOX_RETIRED_MARGIN_MS;
+	let lowest = Infinity;
+	for (const v of known.keys()) if (v < lowest) lowest = v;
+	// Records are kept newest-first-in, so every version under the lowest record was
+	// retired even earlier: if that record is expired, so is everything below it.
+	const floorExpired = known.size > 0 && expired(known.get(lowest));
+	const versions = [];
+	let cut = false;
+	for (let w = cur - 1; w >= 1; w--) {
+		const at = known.get(w);
+		if (at !== undefined) { if (expired(at)) continue; }
+		else if (floorExpired && w < lowest) break;
+		if (versions.length >= MAILBOX_MAX_UNKNOWN_VERSIONS) { cut = true; break; }
+		versions.push(w);
+	}
+	return { versions, cut };
+}
+
+// Rotation days of one setting, newest first, as seen at `at`; [null] for a fixed one.
+function eraDays(cfg, at) {
+	if (rotationSignature(cfg) === 'fixed') return [null];
+	const dayAt = currentDayIndex(cfg, at);
+	if (dayAt === null || dayAt === undefined || dayAt < 0) return [];
+	const periodMs = Number(cfg.rotationHours) * 3600 * 1000;
+	const count = Math.max(1, Math.min(Math.ceil(MAILBOX_TTL_MS / periodMs), MAILBOX_HISTORY_MAX_PERIODS));
+	const out = [];
+	for (let d = dayAt; d >= Math.max(0, dayAt - count); d--) out.push(d);
+	return out;
+}
+
+// Every {v, d} (version, rotation period; d is null for a fixed setting) whose room may
+// hold a note the owner cannot be given on joining, newest first: earlier periods of the
+// current version, every recent period of the versions a reset retired, and the same
+// under each rotation setting this tag used within a note's lifetime. The room the
+// owner joins is never listed (its notes are delivered on joining). `cut` says a bound
+// left some rooms out of the list.
+function mailboxHistoryList(tag, nowMs, { includeCurrentVersion = true } = {}) {
+	const cur = Number(tag.version) || 1;
+	const { versions, cut: versionsCut } = oldVersionCandidates(tag, nowMs);
+	const joinedDay = rotationSignature(tag) === 'fixed' ? null : currentDayIndex(tag, nowMs);
+	const seen = new Set();
+	const list = [];
+	let listCut = false;
+	const add = (v, d) => {
+		if (v === cur && (!includeCurrentVersion || d === joinedDay)) return;
+		const k = v + ':' + (d === null ? 'n' : d);
+		if (seen.has(k)) return;
+		if (list.length >= MAILBOX_HISTORY_MAX_LIST) { listCut = true; return; }
+		seen.add(k);
+		list.push({ v, d });
+	};
+	const eras = [{ cfg: tag, at: nowMs }];
+	for (const r of pruneRotations(tag.rotations, nowMs).reverse()) {
+		eras.push({ cfg: Object.assign({}, tag, { mode: r.mode, rotationHours: r.rotationHours, tzOffsetMinutes: r.tzOffsetMinutes, rotateHour: r.rotateHour }), at: r.until });
+	}
+	for (const { cfg, at } of eras) {
+		const days = eraDays(cfg, at);
+		for (const d of days) add(cur, d);
+		for (const w of versions) for (const d of days) add(w, d);
+	}
+	return { list, cut: versionsCut || listCut };
+}
 
 // Room lifetime after the last person leaves, in hours. The owner may now pick
 // any value in this range instead of four fixed choices.
@@ -376,6 +608,8 @@ export class ChatRoom {
 		this.clients = {};
 		this.channels = {};
 		this.lastNotifyAt = {};
+		// Mailbox writes run one at a time (see withMailboxLock).
+		this.mailboxChain = Promise.resolve();
 		this.ipCounts = {};
 
 		this.config = {
@@ -711,6 +945,7 @@ export class ChatRoom {
 			const tag = sanitizeTagInput(body, null);
 			tag.id = body.id;
 			tag.createdAt = Date.now();
+			if (!tag.policy) tag.policy = 'doorbell';       // new tags: visitors only reach the owner
 			applyTagProof(tag, null, body);
 			await this.state.storage.put('tag:' + tag.id, tag);
 			await rememberTagRoom(this.state.storage, tag);
@@ -725,9 +960,16 @@ export class ChatRoom {
 			const tag = sanitizeTagInput(body || {}, existing);
 			tag.id = existing.id;
 			tag.createdAt = existing.createdAt;
+			recordRotationChange(tag, existing, Date.now());
 			applyTagProof(tag, existing, body);
 			await this.state.storage.put('tag:' + tag.id, tag);
 			await rememberTagRoom(this.state.storage, tag);
+			// A policy change applies to people already connected, not only to the
+			// next ones: moving a tag to doorbell must hide visitors at once.
+			if (tagPolicy(tag) !== tagPolicy(existing)) this.applyPolicyToLive(tag);
+			// Switching a tag off ends the visitors already inside it too, not only the
+			// next ones. The owner stays connected.
+			if (existing.enabled && !tag.enabled) this.disconnectTagVisitors(tag.id, null, 4405, 'tag_disabled');
 			return json({ ok: true, tag: adminTagView(tag) });
 		}
 		if (tagUpdate && method === 'DELETE') {
@@ -741,16 +983,35 @@ export class ChatRoom {
 		}
 		const tagReset = path.match(/^\/api\/admin\/tag\/([A-Za-z0-9_-]{6,24})\/reset$/);
 		if (tagReset && method === 'POST') {
+			// Read the request first, then the tag, so the stretch between loading the
+			// tag and saving it contains no waiting on the network.
+			const body = await readJson(request);
 			const existing = await this.loadTag(tagReset[1]);
 			if (!existing) return json({ ok: false, error: 'not_found' }, 404);
-			const body = await readJson(request);
-			const tag = Object.assign({}, existing, {
-				version: Math.min(LIMITS.versionMax, (Number(existing.version) || 1) + 1)
-			});
+			const oldVersion = Number(existing.version) || 1;
+			// At the version ceiling a reset could not make a new link. Say so instead
+			// of replacing the proof for a link that did not change.
+			if (oldVersion >= LIMITS.versionMax) return json({ ok: false, error: 'version_limit' }, 409);
+			const tag = Object.assign({}, existing, { version: oldVersion + 1 });
+			// Note when the old link stopped working: after a note's lifetime its room
+			// cannot hold anything, so later history requests skip it.
+			tag.retired = (Array.isArray(existing.retired) ? existing.retired : [])
+				.filter((r) => r && r.v !== oldVersion)
+				.concat([{ v: oldVersion, at: Date.now() }])
+				.slice(-MAILBOX_RETIRED_KEEP);
 			applyTagProof(tag, existing, body);
 			await this.state.storage.put('tag:' + tag.id, tag);
 			await rememberTagRoom(this.state.storage, tag);
-			return json({ ok: true, tag: adminTagView(tag) });
+			// The old link must stop working for people already connected through it,
+			// not only for the next ones. The owner stays.
+			this.disconnectTagVisitors(tag.id, tag.version, 4412, 'tag_link_reset');
+			// Default: the old link stops working, the notes already left stay until they
+			// expire. `purge` is the explicit "revoke and clear" choice.
+			let purged = false;
+			if (body && body.purge === true) {
+				try { purged = await this.purgeOldMailboxes(tag); } catch (error) { logEvent('mailbox-purge', error, 'error'); }
+			}
+			return json({ ok: true, purged, tag: adminTagView(tag) });
 		}
 
 		// Bottle moderation: the four levers required by the compliance plan.
@@ -1276,7 +1537,9 @@ export class ChatRoom {
 			} else if (action === 'p') {
 				this.handleMailboxPut(clientId, decrypted).catch((e) => logEvent('mailbox-put', e, 'error'));
 			} else if (action === 'k') {
-				this.handleMailboxAck(clientId, decrypted).catch((e) => logEvent('mailbox-ack', e, 'error'));
+				this.handleMailboxDelete(clientId, decrypted).catch((e) => logEvent('mailbox-delete', e, 'error'));
+			} else if (action === 'h') {
+				this.handleMailboxHistory(clientId, decrypted).catch((e) => logEvent('mailbox-history', e, 'error'));
 			}
 		} catch (error) {
 			logEvent('process-encrypted-message', [clientId, error], 'error');
@@ -1465,6 +1728,8 @@ export class ChatRoom {
 			client.isOwner = isOwner;
 			client.justClaimed = claimed;
 			client.tagId = tag ? tag.id : null;
+			client.tagVersion = tag ? (Number(tag.version) || 1) : 0;
+			client.policy = tag ? tagPolicy(tag) : 'shared';
 			client.deviceId = isString(decrypted.d) ? decrypted.d.slice(0, 32) : '';
 
 			if (wasEmpty) {
@@ -1802,66 +2067,239 @@ export class ChatRoom {
 
 	// ---- Offline messages ----------------------------------------------------
 
+	// The capacity check, the sweep of expired notes and the write are separate
+	// awaits. Run unserialised, two notes arriving together could both pass the
+	// "fewer than MAILBOX_MAX" check. One chain per Durable Object closes that.
+	withMailboxLock(fn) {
+		const run = this.mailboxChain.then(fn);
+		this.mailboxChain = run.catch(() => null);
+		return run;
+	}
+
+	// Answer one mailbox request. `r` echoes the client's request id so the
+	// browser only treats the matching reply as the receipt for that note.
+	mailboxReply(client, d, ok, e, id, kind) {
+		if (!client || !client.shared) return;
+		const wire = encryptMessage({ a: 'q', ok, e: e || null, i: id || null, r: (d && isString(d.i)) ? d.i.slice(0, 64) : null, k: kind || 'put' }, client.shared);
+		if (wire) this.sendMessage(client.connection, wire);
+	}
+
 	async handleMailboxPut(clientId, d) {
 		const client = this.clients[clientId];
 		if (!client || !client.channel) return;
 		const channel = client.channel;
-		const reply = (ok, e, i) => {
-			const wire = encryptMessage({ a: 'q', ok, e: e || null, i: i || null, r: d.i || null }, client.shared);
-			if (wire) this.sendMessage(client.connection, wire);
-		};
+		const reply = (ok, e, i) => this.mailboxReply(client, d, ok, e, i, 'put');
 
 		if (!isString(d.m) || d.m.length > MAILBOX_MAX_CHARS) return reply(false, 'size');
-		const others = (this.channels[channel] || []).filter((id) => id !== clientId && this.isClientInChannel(this.clients[id], channel));
-		if (others.length) return reply(false, 'online');
-
-		const now = Date.now();
-		const list = await this.state.storage.list({ prefix: 'mb:' + channel + ':' });
-		const stale = [];
-		let count = 0;
-		for (const [key, v] of list) {
-			if (!v || now - v.ts > MAILBOX_TTL_MS) stale.push(key); else count++;
+		// Backstop for a connection that outlived its link: a visitor joined under an
+		// older version, or the tag has been switched off or deleted since.
+		if (client.tagId && !client.isOwner) {
+			const live = await this.loadTag(client.tagId);
+			if (!this.clients[clientId]) return;
+			if (!live || !live.enabled || (Number(live.version) || 1) !== client.tagVersion) return reply(false, 'closed');
 		}
-		if (stale.length) await this.state.storage.delete(stale);
-		if (count >= MAILBOX_MAX) return reply(false, 'full');
+		const others = (this.channels[channel] || []).filter((id) => id !== clientId && this.isClientInChannel(this.clients[id], channel));
+		// Shared room: any other person in the room means "say it out loud". Doorbell
+		// room: only the owner being online does, because other visitors cannot see
+		// the message and a note is the only way it reaches the owner.
+		const blocking = client.policy === 'doorbell' && !client.isOwner ? others.filter((id) => this.clients[id].isOwner) : others;
+		if (blocking.length) return reply(false, 'online');
 
-		const id = String(now).padStart(14, '0') + '-' + generateClientId().slice(0, 8);
-		await this.state.storage.put('mb:' + channel + ':' + id, { id, d: client.deviceId || '', m: d.m, ts: now });
-		reply(true, null, id);
+		let result;
+		try {
+			result = await this.withMailboxLock(async () => {
+				const now = Date.now();
+				const list = await this.state.storage.list({ prefix: 'mb:' + channel + ':' });
+				const stale = [];
+				let count = 0;
+				for (const [key, v] of list) {
+					if (!v || now - v.ts > MAILBOX_TTL_MS) stale.push(key); else count++;
+				}
+				if (stale.length) await this.state.storage.delete(stale);
+				if (count >= MAILBOX_MAX) return { ok: false, e: 'full' };
+
+				const id = String(now).padStart(14, '0') + '-' + generateClientId().slice(0, 8);
+				await this.state.storage.put('mb:' + channel + ':' + id, { id, d: client.deviceId || '', m: d.m, ts: now });
+				return { ok: true, id };
+			});
+		} catch (error) {
+			logEvent('mailbox-put', error, 'error');
+			return reply(false, 'error');
+		}
+		if (!result.ok) {
+			reply(false, result.e);
+			if (result.e === 'full') this.notifyMailboxFull(channel, client.tagId).catch(() => null);
+			return;
+		}
+		// The receipt means "stored". Notification is a separate step after it
+		// and never rolls the note back.
+		reply(true, null, result.id);
 		this.notifyMailbox(channel, client.tagId).catch(() => null);
 	}
 
+	// Only the node owner may read notes. Knowing the room name is not enough:
+	// every visitor of a sticker knows it. `client.isOwner` is set by the
+	// Worker from the owner secret at join, never from a client field.
 	async deliverMailbox(clientId) {
 		const client = this.clients[clientId];
-		if (!client || !client.channel) return;
-		const now = Date.now();
-		const list = await this.state.storage.list({ prefix: 'mb:' + client.channel + ':' });
-		const items = [];
-		const stale = [];
-		for (const [key, v] of list) {
-			if (!v || now - v.ts > MAILBOX_TTL_MS) { stale.push(key); continue; }
-			if (v.d && v.d === client.deviceId) continue;
-			items.push({ i: v.id, m: v.m, t: v.ts });
-		}
-		if (stale.length) await this.state.storage.delete(stale);
+		if (!client || !client.channel || !client.isOwner) return;
+		const channel = client.channel;
+		const items = await this.withMailboxLock(async () => {
+			const now = Date.now();
+			const list = await this.state.storage.list({ prefix: 'mb:' + channel + ':' });
+			const out = [];
+			const stale = [];
+			for (const [key, v] of list) {
+				if (!v || now - v.ts > MAILBOX_TTL_MS) { stale.push(key); continue; }
+				if (v.d && v.d === client.deviceId) continue;
+				out.push({ i: v.id, m: v.m, t: v.ts });
+			}
+			if (stale.length) await this.state.storage.delete(stale);
+			return out;
+		});
 		if (items.length && this.clients[clientId]) {
 			const wire = encryptMessage({ a: 'b', p: items }, client.shared);
 			if (wire) this.sendMessage(client.connection, wire);
 		}
 	}
 
-	async handleMailboxAck(clientId, d) {
+	// Reading never deletes. The owner removes a note explicitly (action 'k').
+	// A visitor's request is refused, so a guest cannot empty the owner's box.
+	async handleMailboxDelete(clientId, d) {
 		const client = this.clients[clientId];
 		if (!client || !client.channel || !isArray(d.p)) return;
-		const keys = d.p.slice(0, 50)
-			.filter((id) => isString(id) && /^[0-9]{14}-[0-9a-f]{8}$/.test(id))
-			.map((id) => 'mb:' + client.channel + ':' + id);
-		if (keys.length) await this.state.storage.delete(keys);
+		if (!client.isOwner) return this.mailboxReply(client, d, false, 'forbidden', null, 'del');
+		const channel = client.channel;
+		const ids = d.p.slice(0, 50).filter((id) => isString(id) && /^[0-9]{14}-[0-9a-f]{8}$/.test(id));
+		// `d.d` names an earlier rotation period, `d.v` an earlier link version (after a
+		// reset), of this connection's own tag. Either one scopes the delete to that room.
+		const hasDay = (d.d !== undefined && d.d !== null) || (d.v !== undefined && d.v !== null);
+		let prefixes = null;
+		if (hasDay) {
+			const hash = await this.historyRoomHash(client, d.d, d.v);
+			if (!hash) return this.mailboxReply(client, d, false, 'forbidden', null, 'del');
+			prefixes = ['mb:' + hash + '.', 'mb:' + hash + ':'];
+		}
+		const keys = hasDay ? [] : ids.map((id) => 'mb:' + channel + ':' + id);
+		try {
+			if (hasDay) {
+				const wanted = new Set(ids);
+				await this.withMailboxLock(async () => {
+					const doomed = [];
+					for (const prefix of prefixes) {
+						const list = await this.state.storage.list({ prefix });
+						for (const [key, v] of list) if (v && wanted.has(v.id)) doomed.push(key);
+					}
+					if (doomed.length) await this.state.storage.delete(doomed);
+				});
+			} else if (keys.length) await this.withMailboxLock(() => this.state.storage.delete(keys));
+		} catch (error) {
+			logEvent('mailbox-delete', error, 'error');
+			return this.mailboxReply(client, d, false, 'error', null, 'del');
+		}
+		this.mailboxReply(client, d, true, null, null, 'del');
+	}
+
+	// The room hash of an earlier period of the tag this connection joined
+	// through, or null when the connection is not the owner's, has no rotating
+	// tag, or names a period outside the lookback window.
+	async historyRoomHash(client, day, version) {
+		if (!client || !client.isOwner || !client.tagId) return null;
+		const hasDay = day !== undefined && day !== null;
+		const hasVersion = version !== undefined && version !== null;
+		if (hasDay && !Number.isInteger(day)) return null;
+		if (hasVersion && !Number.isInteger(version)) return null;
+		if (!hasDay && !hasVersion) return null;
+		const tag = await this.loadTag(client.tagId);
+		if (!tag) return null;
+		const wantV = hasVersion ? version : (Number(tag.version) || 1);
+		const wantD = hasDay ? day : null;
+		const { list } = mailboxHistoryList(tag, Date.now());
+		if (!list.some((p) => p.v === wantV && p.d === wantD)) return null;
+		return sha256Hex(tagRoomName(tag.id, wantD, wantV));
+	}
+
+	// Earlier periods' notes for the owner. The Worker never learns a key: it
+	// lists the ciphertext stored under each past period's room hash and the
+	// owner's browser derives that period's key to read it.
+	async handleMailboxHistory(clientId, d) {
+		const client = this.clients[clientId];
+		if (!client || !client.channel || !client.shared) return;
+		const reply = (obj) => {
+			const wire = encryptMessage(Object.assign({ a: 'h', r: isString(d.i) ? d.i.slice(0, 64) : null }, obj), client.shared);
+			if (wire) this.sendMessage(client.connection, wire);
+		};
+		if (!client.isOwner) return reply({ ok: false, e: 'forbidden' });
+		const now = Date.now();
+		if (now - (client.lastHistoryAt || 0) < MAILBOX_HISTORY_COOLDOWN_MS) return reply({ ok: false, e: 'busy' });
+		client.lastHistoryAt = now;
+		if (!client.tagId) return reply({ ok: true, p: [], more: false });
+		const tag = await this.loadTag(client.tagId);
+		if (!tag) return reply({ ok: true, p: [], more: false });
+		const { list, cut } = mailboxHistoryList(tag, now);
+		// `c` continues an earlier request: the list is long, so it is read in slices.
+		const start = Number.isInteger(d.c) && d.c > 0 ? Math.min(d.c, list.length) : 0;
+		const periods = list.slice(start, start + MAILBOX_HISTORY_MAX_PROBES);
+		const next = start + periods.length < list.length ? start + periods.length : null;
+		let result;
+		try {
+			result = await this.withMailboxLock(async () => {
+				const out = [];
+				const stale = [];
+				let total = 0;
+				let itemsCut = false;
+				for (const { v: ver, d: day } of periods) {
+					const hash = sha256Hex(tagRoomName(tag.id, day, ver));
+					const items = [];
+					for (const prefix of ['mb:' + hash + '.', 'mb:' + hash + ':']) {
+						const found = await this.state.storage.list({ prefix });
+						for (const [key, v] of found) {
+							if (!v || now - v.ts > MAILBOX_TTL_MS) { stale.push(key); continue; }
+							if (v.d && v.d === client.deviceId) continue;
+							if (total >= MAILBOX_HISTORY_MAX_ITEMS) { itemsCut = true; continue; }
+							items.push({ i: v.id, m: v.m, t: v.ts });
+							total++;
+						}
+					}
+					if (items.length) out.push({ d: day, v: ver, n: items });
+				}
+				if (stale.length) await this.state.storage.delete(stale);
+				return { out, itemsCut };
+			});
+		} catch (error) {
+			logEvent('mailbox-history', error, 'error');
+			return reply({ ok: false, e: 'error' });
+		}
+		// Why the picture may be incomplete: too many notes for one reply ('items';
+		// the owner deletes some to see the rest), or rooms the bounds left out
+		// ('periods'). Slices still to come are not a reason: the client asks again.
+		const reason = result.itemsCut ? 'items' : (next === null && cut ? 'periods' : null);
+		reply({ ok: true, p: result.out, more: !!reason, w: reason, next: result.itemsCut ? null : next });
+	}
+
+	// Delete every note left under the versions a reset retired (all their periods, under
+	// every rotation setting in use within a note's lifetime). Returns true only when
+	// every room that could hold a live note was covered.
+	async purgeOldMailboxes(tag) {
+		const { list, cut } = mailboxHistoryList(tag, Date.now(), { includeCurrentVersion: false });
+		await this.withMailboxLock(async () => {
+			const doomed = [];
+			for (const { v: ver, d: day } of list) {
+				const hash = sha256Hex(tagRoomName(tag.id, day, ver));
+				for (const prefix of ['mb:' + hash + '.', 'mb:' + hash + ':']) {
+					const found = await this.state.storage.list({ prefix });
+					for (const key of found.keys()) doomed.push(key);
+				}
+			}
+			// A Durable Object delete takes at most 128 keys at a time.
+			for (let i = 0; i < doomed.length; i += 128) await this.state.storage.delete(doomed.slice(i, i + 128));
+		});
+		return !cut;
 	}
 
 	clearMailbox(channel) {
-		this.state.storage.list({ prefix: 'mb:' + channel + ':' })
-			.then((list) => list.size ? this.state.storage.delete([...list.keys()]) : null)
+		this.withMailboxLock(() => this.state.storage.list({ prefix: 'mb:' + channel + ':' })
+			.then((list) => list.size ? this.state.storage.delete([...list.keys()]) : null))
 			.catch((e) => logEvent('clear-mailbox', e, 'error'));
 	}
 
@@ -1873,7 +2311,10 @@ export class ChatRoom {
 		let node = null;
 		try { node = await this.state.storage.get('node'); } catch (e) { /* fall back to env */ }
 		const env = this.env || {};
-		const url = (node && node.notifyUrl) || String(env.NOTIFY_WEBHOOK_URL || env.MAIL_WEBHOOK_URL || '').trim();
+		// A saved address is checked again at send time: one saved by an older
+		// version, before private addresses were refused, must not keep working.
+		const saved = node && node.notifyUrl && parseNotifyUrl(node.notifyUrl) ? node.notifyUrl : '';
+		const url = saved || String(env.NOTIFY_WEBHOOK_URL || env.MAIL_WEBHOOK_URL || '').trim();
 		return { url, copy: resolveNotifyCopy(node, env) };
 	}
 
@@ -1903,6 +2344,27 @@ export class ChatRoom {
 			if (this.state && typeof this.state.waitUntil === 'function') this.state.waitUntil(task);
 		} catch (error) {
 			logEvent('notify-mailbox', error, 'error');
+		}
+	}
+
+	// One alert per hour when visitors are being turned away because the box
+	// is full. No message content, same channel as the other alerts.
+	async notifyMailboxFull(channel, tagId) {
+		const { url: hookUrl, copy } = await this.resolveNotify();
+		if (!hookUrl) return;
+		const key = 'f:' + channel;
+		const now = Date.now();
+		if (now - (this.lastNotifyAt[key] || 0) < MAIL_FULL_NOTIFY_COOLDOWN_MS) return;
+		this.lastNotifyAt[key] = now;
+		const label = await this.tagLabel(tagId);
+		const short = String(channel).slice(0, 8);
+		const text = copy.full(label, short);
+		const title = copy.fullTitle(label);
+		try {
+			const task = sendNotify(hookUrl, text, title).catch((e) => logEvent('notify-mailbox-full', e, 'error'));
+			if (this.state && typeof this.state.waitUntil === 'function') this.state.waitUntil(task);
+		} catch (error) {
+			logEvent('notify-mailbox-full', error, 'error');
 		}
 	}
 
@@ -1953,7 +2415,7 @@ export class ChatRoom {
 			const channel = this.clients[clientId].channel;
 			const targetClient = this.clients[decrypted.c];
 
-			if (this.isClientInChannel(targetClient, channel)) {
+			if (this.isClientInChannel(targetClient, channel) && this.canReach(this.clients[clientId], targetClient)) {
 				const messageObj = { a: 'c', p: decrypted.p, c: clientId };
 				const encrypted = encryptMessage(messageObj, targetClient.shared);
 				if (!encrypted) return;
@@ -1972,18 +2434,28 @@ export class ChatRoom {
 
 		try {
 			const channel = this.clients[clientId].channel;
+			const sender = this.clients[clientId];
 			const validMembers = Object.keys(decrypted.p).filter(member => {
 				const targetClient = this.clients[member];
-				return isString(decrypted.p[member]) && this.isClientInChannel(targetClient, channel);
+				return isString(decrypted.p[member]) && this.isClientInChannel(targetClient, channel) && this.canReach(sender, targetClient);
 			});
 
+			let delivered = 0;
 			for (const member of validMembers) {
 				const targetClient = this.clients[member];
 				const messageObj = { a: 'c', p: decrypted.p[member], c: clientId };
 				const encrypted = encryptMessage(messageObj, targetClient.shared);
 				if (!encrypted) continue;
 				this.sendMessage(targetClient.connection, encrypted);
+				delivered++;
 				messageObj.p = null;
+			}
+			// A visitor of a doorbell tag asked for a receipt: "delivered" means
+			// the owner's connection got it; "absent" means the owner was gone by
+			// the time it arrived, and the visitor's browser then leaves it as a
+			// note instead (it alone can seal a note the owner can open later).
+			if (isString(decrypted.i) && sender && sender.policy === 'doorbell' && !sender.isOwner) {
+				this.mailboxReply(sender, decrypted, delivered > 0, delivered > 0 ? null : 'absent', null, 'msg');
 			}
 		} catch (error) {
 			logEvent('message-channel', [clientId, error], 'error');
@@ -2010,7 +2482,8 @@ export class ChatRoom {
 							label: tag.label,
 							mode: tag.mode,
 							validDays: tag.validDays,
-							dayIndex: currentDayIndex(tag)
+							dayIndex: currentDayIndex(tag),
+							policy: tagPolicy(tag)
 						};
 					}
 				}
@@ -2020,7 +2493,8 @@ export class ChatRoom {
 					if (this.isClientInChannel(client, channel)) {
 						const messageObj = {
 							a: 'l',
-							p: live.filter((value) => value !== member),
+							// In a doorbell room a visitor is told about the owner only.
+							p: live.filter((value) => value !== member && this.canSee(client, this.clients[value])),
 							s: member,
 							ow: !!client.isOwner,
 							nc: !!client.justClaimed,
@@ -2036,6 +2510,35 @@ export class ChatRoom {
 		} catch (error) {
 			logEvent('broadcast-member-list', error, 'error');
 		}
+	}
+
+	// Doorbell rooms: an owner sees everyone, a visitor sees only owners. Every
+	// shared (or classic) room is unchanged: everyone sees everyone.
+	canSee(viewer, other) {
+		if (!viewer || !other) return false;
+		if (viewer.policy !== 'doorbell' || viewer.isOwner) return true;
+		return !!other.isOwner;
+	}
+
+	// May `from` send to `to`? In a doorbell room a visitor can only reach an
+	// owner; an owner can reach anyone. Applies to key exchange and messages alike,
+	// so a modified client that guesses another visitor's id still gets nowhere.
+	canReach(from, to) {
+		if (!from || !to) return false;
+		if (from.policy !== 'doorbell' || from.isOwner) return true;
+		return !!to.isOwner;
+	}
+
+	applyPolicyToLive(tag) {
+		const channels = new Set();
+		for (const id of Object.keys(this.clients)) {
+			const c = this.clients[id];
+			if (c && c.tagId === tag.id && c.channel) {
+				c.policy = tagPolicy(tag);
+				channels.add(c.channel);
+			}
+		}
+		for (const channel of channels) this.broadcastMemberList(channel);
 	}
 
 	isClientInChannel(client, channel) {
@@ -2064,6 +2567,30 @@ export class ChatRoom {
 			else connection.close();
 		} catch (error) {
 			logEvent('closeConnection', error, 'error');
+		}
+	}
+
+	// End the live connections of one tag's visitors. `currentVersion` null means
+	// everyone on the tag; otherwise only connections that joined under another
+	// version. Owner connections are never closed here.
+	disconnectTagVisitors(tagId, currentVersion, code, reason) {
+		const touched = new Set();
+		for (const clientId of Object.keys(this.clients)) {
+			const entry = this.clients[clientId];
+			if (!entry || entry.tagId !== tagId || entry.isOwner) continue;
+			if (currentVersion != null && entry.tagVersion === currentVersion) continue;
+			const channel = entry.channel;
+			this.closeConnection(entry.connection, code, reason);
+			this.dropClient(clientId);
+			if (channel && this.channels[channel]) {
+				const members = this.channels[channel];
+				const idx = members.indexOf(clientId);
+				if (idx >= 0) members.splice(idx, 1);
+				if (members.length === 0) { delete this.channels[channel]; this.touchEmpty(channel); } else touched.add(channel);
+			}
+		}
+		for (const channel of touched) {
+			try { this.broadcastMemberList(channel); } catch (error) { logEvent('tag-disconnect', error, 'error'); }
 		}
 	}
 

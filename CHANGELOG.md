@@ -1,5 +1,342 @@
 # Changelog
 
+## 4.3.31 (bug fixes after two external reviews of 4.3.30)
+
+Bug fixes only: no new feature, and the crypto, the NFC data format, the Durable Object
+classes and the old-tag rules are untouched.
+
+- **"Reset link" and "Turn off" now end the visitors already inside.** Before, a visitor who
+  had joined under the old link (or before the tag was switched off) stayed connected and
+  could still leave a note in the old room. The Worker now records the link version each
+  connection joined under, closes the non-owner connections of that tag when the version
+  changes (close code 4412) or the tag is switched off (4405), and refuses a late note from
+  any connection whose version or tag state no longer matches. Owner connections stay.
+- **"Reset and delete old notes" covers every version**, not the latest ten. Versions the
+  Worker has a record of as retired longer ago than a note's lifetime are skipped, and so is
+  everything below the oldest such record. Unrecorded versions are probed, up to 200; if that
+  bound is hit the answer is `purged: false` and the page says so instead of claiming success.
+- **A tag at the version ceiling (1000) refuses "Reset link"** with HTTP 409 `version_limit`
+  and changes nothing (before, it silently reused version 1000 and replaced the proof). The
+  page says so in five languages.
+- The reset route reads the request before it loads the tag.
+- **The history of earlier notes is read in slices** with a cursor; the page keeps asking
+  (at most six rounds) instead of dropping the rest, and tells apart "too many notes, delete
+  some" from "some rooms may not have been checked".
+- **Editing a tag's rotation no longer hides old notes.** Changing period, timezone, rollover
+  hour or fixed/rotating keeps the replaced setting (up to 5, for a note's lifetime), and the
+  history, delete and purge reach the rooms of those settings too.
+- Documents: the privacy policy and the site no longer say reading a note removes it
+  (true since 4.3.23: the owner deletes it, or it expires); the README suite list and count
+  match `npm test`; the English manual uses the real menu names; the duplicate Chinese
+  troubleshooting row is gone. Tests scan for the stale wording and reconcile the README list.
+- Site: FAQ links without a configured repository no longer open a blank tab; the wizard's
+  "Done" returns to step 1; the step counter is announced to screen readers.
+- CSS: the two warning colours used by `modern.css` are now defined (light and dark).
+- `deploy.cmd`: the node address is read only from a word that starts with `https://` and
+  contains `.workers.dev`. **Not run on a real Windows machine.**
+
+## 4.3.30 (notes survive a "Reset link")
+
+Seventh step of product plan V1.5.
+
+- **The problem:** "Reset link" raises the tag's version, and the version is part of the
+  room name. Notes visitors had left under the old link stayed on the server (until they
+  expired) but in rooms the owner's new link never opens, and the 4.3.24 history only
+  looked at the current version. They were silently out of reach.
+- **The Worker now lists them for the owner** (owner only, never a visitor): for a fixed
+  tag the room of each retired version; for a rotating tag every recent period of each
+  retired version, besides the earlier periods of the current one. It looks back at most
+  10 versions and 300 rooms per request (it says "more" if that cuts the list), and skips
+  a version it saw retired more than a note's lifetime ago. A reset records
+  `retired: [{v, at}]` on the tag; a reset made before this release has no record, so that
+  version is simply still looked at.
+- **Reading them needs no new key material.** A tag's key is derived from the owner's
+  master seed, tag id and version, so the owner backup (which carries the seed) already
+  holds everything; the plan's open question "does the backup contain the old versions'
+  material?" is answered yes. A device with only an owner link has no seed: those notes are
+  reported as unreadable and stay on the server, nothing is invented or deleted, and the
+  page never creates a new seed just to look.
+- **Deleting an old-version note** is the same owner-only, window-bound request as for an
+  earlier period, now carrying the version (`v`). A request from a 4.3.24 client (day only)
+  still means "this version".
+- **Two reset choices in Node Admin:** "Reset link" (old notes stay readable until they
+  expire; the confirmation now says so) and "Reset and delete old notes" (the same reset and
+  every note under the retired versions deleted, in batches of at most 128 keys, with its own
+  confirmation and a message if the clean-up was incomplete).
+- **A fixed tag's owner now asks for history too** (once per join); before, only rotating
+  tags did. The 4.3.24 test that asserted the opposite was changed accordingly.
+- Strings: five new ones, one reworded, all five languages.
+- Tests: `test/harden430.test.mjs` (18), added to `npm test`. Eleven protections removed one
+  at a time and a test failed each time, except that the two owner-only checks on deletion
+  (one in the delete handler, one in the window check) each hide the other and are only
+  caught when both are removed, which is deliberate defence in depth.
+
+Not in this release: the 30-day retention option, per-visitor panes for the owner, the
+CSP `connect-src` tightening (needs a real Safari check).
+
+## 4.3.29 ("I'm the owner" on the visitor page)
+
+Sixth step of product plan V1.5. Visitor-side only; the Worker is unchanged.
+
+- **The problem:** an owner who taps their own tag with a browser that holds no owner
+  credential (new phone, cleared browser) is joined as a visitor. Nothing told them
+  why they saw no notes, and the only restore entry was on the login page, which a
+  tag link never shows.
+- **A small permanent line under the room title in a tag room:** "I'm the owner —
+  restore access" (five languages). It opens the existing restore dialog. It appears
+  only after the Worker has said this connection is not the owner, so it never flashes
+  for the owner and is never on the owner's own devices. Classic (non-tag) rooms have
+  none; the login page keeps its own entry.
+- **Restore returns to the same room.** A tag link's key is wiped from the address
+  bar as soon as it is read, so a plain reload would land on the login page. Just before
+  the reload the page keeps the tag link in this tab's `sessionStorage` (not
+  `localStorage`), read once, at most 10 minutes, only if it has the exact shape of a
+  tag fragment; start-up puts it back only when the page has no fragment of its own.
+  The group key is not carried. If storage is blocked the owner simply lands on the
+  login page, as before.
+- Manuals (EN, ZH): a paragraph for "I tapped my tag on a new phone and see the visitor
+  page".
+- Tests: `test/harden429.test.mjs` (9), added to `npm test`. Eight protections were
+  removed one at a time (read-once, 10-minute limit, owner never sees the line, not
+  before the server answers, tab-only storage, resume before the fragment is read,
+  header sync, the server-answer flag) and each made a test fail.
+
+Not in this release: the 30-day retention option, per-visitor panes for the owner, the
+CSP `connect-src` tightening (needs a real Safari check).
+
+## 4.3.28 (no account name built into the setup page or the workflow)
+
+Fifth step of product plan V1.5 (iron rule 1). No change to what the product does at
+run time.
+
+- **`site/config.js` ships empty.** `deployRepo` and `portableUrl` are `''`; you put your
+  own public repository there when you publish the setup page. Until then the Deploy
+  button is switched off and the page says why (this was already the behaviour for an
+  empty value). The page's own wording does not change.
+- **FAQ links to the manuals are filled in from `deployRepo`** (written as
+  `{{repo}}/blob/main/FILE` in the page, replaced when the page loads, both languages).
+  With no repository configured they become inert (`#`) instead of pointing anywhere.
+- **The bundle workflow names no repository.** It used to compare against a literal
+  `owner/repo` twice. It now runs only where the repository variable
+  `PORTABLE_UPSTREAM` equals this repository (and it is not a fork). **One-time setup
+  in the repository that owns the base asset:** Settings, Secrets and variables,
+  Actions, Variables, new variable `PORTABLE_UPSTREAM` = `<user>/<repo>`. Without it the
+  workflow is skipped (shown as "skipped"), which is also what happens in a buyer's copy.
+- **`guard:seller` now also scans `site/` and `.github/`.** The only GitHub path it lets
+  through there is the repository declared in `site/config.js`; a name on your seller
+  list is still reported even if it is the declared one.
+- Tests: the old "one repository name" check is replaced by "the name lives only in
+  `site/config.js`, empty or consistent with the portable link, and the workflow holds
+  none"; five new tests in `test/guard.test.mjs`. Checked by breaking each protection
+  (account link back in the page, the fill step bypassed, a literal gate back in the
+  workflow, an inconsistent config) and confirming a test fails.
+
+Not in this release: the "I am the owner" entry on the visitor page, the 30-day
+retention option, per-visitor panes for the owner, the CSP `connect-src` tightening
+(needs a real Safari check).
+
+## 4.3.27 (delivery guards)
+
+Fourth step of product plan V1.5: build-time checks for iron rules 1 and 3. No change
+to what the product does at run time.
+
+- **`npm run guard:seller` (N-01).** Searches the build output, Worker, client
+  sources, README, both manuals, docs and config for a list of seller names given at
+  run time (`SELLER_STRINGS` / `SELLER_STRINGS_FILE`; the list is deliberately not in
+  the repository). Also, with no list, reports account-specific `*.workers.dev`
+  addresses, real e-mail addresses and GitHub account paths; licence credits of
+  bundled libraries and the upstream project are allow-listed by name, anything new is
+  reported once. `--git` checks commit authors, committers, remotes and tags.
+- **`npm run guard:egress` (N-02).** Opens the entry page, a tag link, the owner view
+  and Node Admin in a real Chrome and records every request and WebSocket; only the
+  node's own origin is allowed. Attempts that the page's CSP blocked are reported
+  too. Checked against injected violations: a `fetch` to an outside host (blocked by
+  CSP, reported) and a `wss://` connection to an outside host (**not** blocked by the
+  current CSP, reported by the guard).
+- **`test/guard.test.mjs` in `npm test`:** the guards' own behaviour, the shipped tree
+  passing the generic checks, and a count of the Worker's outbound `fetch()` sites
+  (exactly two: alert webhook and abuse-report webhook).
+- A one-word seller name matches literally only; a two-word name also matches its other
+  spellings. (Ignoring separators for every name made the key-derivation label
+  `nfc-room-v4` look like the name `nfcroom`; that label is part of the protocol and
+  is not changed.)
+
+Finding, not changed here: the Content-Security-Policy is `connect-src 'self' ws:
+wss:`, which lets the page open a WebSocket to any host. The client code only connects
+to its own node, and the egress guard proves it, but the policy does not enforce it.
+Tightening it to `'self'` is not done because older Safari did not count a same-origin
+WebSocket as `'self'`; that needs a check on real Safari first.
+
+Not in this release: the public-repository account/name change (site/config.js,
+site/index.html, the portable-bundle workflow still name the current public repository),
+the "I am the owner" entry on the visitor page, the 30-day retention option, per-visitor
+panes for the owner.
+
+## 4.3.26 (alert address hardening, owner's empty-room line)
+
+- **Alert address: private and internal addresses are refused.** Besides the ones
+  already refused (`localhost`, `127.*`, `10.*`, `192.168.*`, `169.254.*`,
+  `172.16–31.*`, `[::1]`), the Worker now also refuses `0.0.0.0`, the shared range
+  `100.64.0.0/10`, `198.18.0.0/15`, multicast and reserved IPv4, IPv6 unspecified,
+  unique-local (`fc00::/7`), link-local (`fe80::/10`), multicast and documentation
+  ranges, IPv4 hidden inside IPv6 (`::ffff:127.0.0.1`, NAT64, 6to4), decimal / hex /
+  octal spellings of an IPv4 address (`2130706433`, `0x7f.1`), single-label names
+  (`intranet`) and names ending in `.local`, `.internal`, `.lan`, `.home`,
+  `.home.arpa`, `.localdomain`, `.corp`, `.intranet`, `.private`.
+- **A saved address is checked again at send time**, so one saved by an older
+  version that would now be refused stops receiving alerts. (The address from the
+  `NOTIFY_WEBHOOK_URL` environment variable is the deployer's own and is not
+  re-checked.)
+- **An alert never follows a redirect and gives up after 5 s**, so an endpoint that
+  redirects elsewhere or hangs cannot make the Worker call somewhere the owner did
+  not type or wait on it. The test button reports failure promptly in both cases.
+- The owner opening an empty room is no longer told that messages "wait for the
+  owner" (that line is for visitors); he sees "Nobody else is here right now. When
+  a visitor leaves you a note, it shows up here."
+
+Known limits: a public DNS name that resolves to a private address cannot be
+detected when the address is saved (Cloudflare Workers cannot reach a buyer's own
+network in any case); the abuse-report webhook (`REPORT_WEBHOOK_URL`) is set by the
+deployer and is not changed here.
+
+## 4.3.25 (doorbell tags: visitors reach only the owner)
+
+Third gate of product plan V1.5. NFC data, the Worker name, Durable Object
+migrations and the crypto protocol are unchanged; no new protocol letters are needed
+for the room itself (`policy` rides in the member-list answer; one optional request id
+on a visitor's message asks for a receipt).
+
+- **New tag field `policy`: `doorbell` or `shared`.** A tag with no field is
+  `shared`, so stickers already sold behave exactly as before. A tag created from
+  Node Admin is `doorbell` unless the owner picks otherwise (Node Admin → a tag →
+  More settings → "Who visitors can see"). The setting applies at once to people
+  already connected.
+- **Isolation is done by the Worker, not by the page.** In a doorbell room the
+  member list sent to a visitor contains owners only, so a visitor never learns that
+  another visitor exists; key exchange and messages from a visitor are relayed only
+  to owners, so a modified client that guesses another visitor's connection id gets
+  nowhere. The owner sees and can answer everyone. Shared rooms are untouched.
+- **Owner reply target.** Replies go to a connection id chosen by the owner: one
+  visitor → selected automatically (input shows "Reply to …"); two or more → no
+  default, a public send is refused until a name is tapped, never turned into a
+  broadcast. A manual choice is kept until that visitor leaves.
+- **A message sent as the owner drops offline is not lost.** A doorbell visitor's
+  text asks the Worker for a receipt; on "absent" the visitor's browser seals the
+  same text as a note (only it can; a live message key dies with the connection).
+- **Mailbox rule follows the owner.** In a doorbell room a visitor's note is
+  accepted while the owner is offline (other visitors do not count); refused with
+  "online" while the owner is online. Shared rooms keep "someone else is here".
+- Visitors see a one-line notice that only the owner can read what they write.
+
+Known limits: the owner sees all visitors in one stream, each message labelled with
+its sender, not in separate per-visitor panes; pictures and files from a visitor are
+live-only, so one sent in the instant the owner drops is not delivered; the "I am the
+owner" entry on the visitor page, the 30-day retention option and Webhook hardening
+are not in this release.
+
+## 4.3.24 (owner reads notes left on earlier days)
+
+Second gate of product plan V1.5. Rooms, tags, NFC data, the Worker name, Durable
+Object migrations and the crypto protocol are unchanged.
+
+- **The owner now gets notes left in earlier rotation periods of the sticker they
+  open.** A daily sticker puts each day in its own room, so a note left yesterday
+  was stored under yesterday's room and never shown when the owner opened today's.
+  The Worker lists the ciphertext stored under each past period of that tag
+  (owner connections only); the owner's browser derives each period's key from
+  the sticker key and reads it. The Worker never sees a key or a message.
+- **The window is the life of a note, not the sticker's validity.** Up to 7 days
+  back (7 periods for a daily sticker), at most 60 periods, at most 100 notes per
+  request; a tag with `validDays` = 1 still shows the last 7 days of notes, even
+  though visitors can no longer join those rooms. A fixed sticker has one room and
+  no history.
+- Earlier notes carry their date and the same "Delete" button; the delete request
+  names the period, is owner-only and refused outside the window. Reading still
+  never deletes, and notes that cannot be read are kept and reported.
+- A second history request from the same connection within 3 s is refused.
+
+Known limits: only the sticker you opened is searched (not every sticker on the
+node); notes left under an older link version (before "Reset link") are not
+included; a note's own device does not receive its own note back, as before.
+
+Not in this release: the doorbell tag policy and server-side guest isolation,
+owner-offline delivery rule, 30-day retention option, Webhook hardening.
+
+## 4.3.23 (mailbox: owner-only, no read-then-delete, real save receipt)
+
+First gate of product plan V1.5. Rooms, tags, NFC data, the Worker name, Durable
+Object migrations and the crypto protocol are unchanged; existing stickers keep
+working. Only the offline-note ("mailbox") path changes.
+
+- **Only the node owner receives or deletes notes.** Before, anyone who joined a
+  sticker's room was delivered every waiting note and could delete it, so a
+  visitor could read (and permanently remove) notes left for the owner. The
+  Worker now checks the owner it verified at join, never a client field.
+- **Reading no longer deletes.** Notes stay until the owner taps "Delete" next to
+  one, or the 7-day expiry. A refresh, a reconnect or a second owner device
+  still shows them. The 20-note cap is unchanged; a full box refuses new notes
+  without overwriting, tells the visitor, and sends the owner one alert per hour.
+- **A note that cannot be decrypted is kept**, not confirmed away.
+- **"Left for later" is shown only after the Worker confirms it stored the note.**
+  The bubble reads "saving…" first; a refusal, a lost connection or no answer in
+  12 s turns it into "not saved" with the reason.
+- **Notes are written one at a time** inside the Durable Object, so simultaneous
+  notes can no longer push the box past 20.
+- Server size limit for a note is now 9000 characters of ciphertext (was 6000), so
+  everything the 1000-character client limit allows fits.
+- Old pages cached in a browser still work against the new Worker, but they will
+  still show "left for later" at once and will not show the Delete button until
+  they reload.
+
+Not in this release (next gates of the plan): owner-side reading of notes left on
+earlier days, the doorbell tag policy, owner-offline delivery rule, 30-day
+retention option, Webhook hardening.
+
+## 4.3.22 (Node Admin simplified, short sticker links, remembered nickname, ntfy fix)
+
+Builds on the deployed 4.3.21-2. Rooms, tags, NFC data, the Worker name, Durable
+Object migrations and the crypto protocol are unchanged; existing printed
+stickers keep working.
+
+- **Node Admin re-organised around what an owner does.** Order is now: first-run
+  guide → **Stickers** → **Message alerts** → **Account and backup** → "More
+  options" (brand, security, reports, all folded). The separate "NFC sticker
+  link" and "Owner credential" blocks that repeated the sticker list are gone
+  from the page (the classic-room link survives only inside a folded
+  "Classic room link" block).
+- **"Getting started" appears only the first time.** Three check-marked items
+  (first sticker, backup, alerts) plus an optional brand item; the card hides
+  itself when the three are done or when dismissed, and can be re-opened from
+  "More options".
+- **Each sticker is one card** with its link, a byte-size badge ("84 bytes · fits
+  NTAG213" / "too long … use NTAG215 or the QR code"), **Copy link**, **QR code**
+  and **Write to tag**. Name, rotation, hours, reset and delete are folded under
+  "More settings". An intro explains that the name is only a label and every
+  "Create" makes a new sticker with its own link.
+- **Links are short by default.** The drift-bottle group key (`&g=`, 47 bytes)
+  is now opt-in (switch under the sticker list). A new link is ~100 bytes on a
+  default `*.workers.dev` address (was ~146, which does not fit NTAG213's 144).
+  The switch only affects links built from now on.
+- **Alert link explained.** The Message alerts card has a 4-step guide (install
+  ntfy → subscribe → paste → test) and a **Generate a random topic** button.
+- **Account and backup in one card**, stating plainly that there is a single
+  admin level: the backup file (owner key + master seed, restores stickers too)
+  vs the owner link / credential (owner key only).
+- **Panel behaviour.** Clicking OK in a dialog no longer closes the panel behind
+  it; Node Admin no longer closes when you tap blank space; opened from the
+  unboxing page it is a full page instead of a flyout over an empty room.
+- **No master-seed alarm on a brand-new node** (it showed before the first tag).
+- **Nickname is remembered on this device.** Renaming, entering through the login
+  form and re-tapping a tag reuse it instead of a new `Guest_XXXX`; the login
+  form keeps it across the start-up re-render. In photo-avatar mode the
+  settings show what other people actually see (a photo never leaves your
+  device) and say so.
+- **ntfy alerts no longer fail silently.** `Title` is fixed ASCII; the localized
+  text is in the body (a Chinese tag name or "—" in a header made `fetch` throw
+  and the alert was dropped).
+- Missing translations added in 5 languages (backup-before-tag confirm and all
+  new strings); new `test/harden422.test.mjs` (15 tests).
+
 ## 4.3.21-2 (self join/leave noise fix, password hint alignment, self-hosted ntfy text)
 
 Builds on 4.3.19. Rooms, tags, NFC data, the Worker name, Durable Object

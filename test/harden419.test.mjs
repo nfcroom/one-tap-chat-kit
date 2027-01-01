@@ -42,24 +42,24 @@ async function test(name, fn) {
 
 console.log('\n4.3.19 admin layout and wording');
 
-await test('quick-start strip is the FIRST block in the owner tab, before NFC sticker link and owner credential', () => {
+await test('4.3.22: guide first, then stickers, alerts, account; the old NFC-link/owner-credential blocks are gone from the owner tab', () => {
 	const settings = read('client/js/util.settings.js');
-	const adminHtml = settings.indexOf('${isOwner ? adminSectionHtml() : \'\'}');
-	const nfcHtml = settings.indexOf('${isOwner ? nfcSettingsSectionHtml() : \'\'}');
-	assert.ok(adminHtml > 0 && nfcHtml > adminHtml, 'adminSectionHtml must precede nfcSettingsSectionHtml');
+	assert.ok(settings.includes("${isOwner ? adminSectionHtml() : ''}"), 'admin section is mounted');
+	assert.ok(/<details class="settings-section admin-legacy-nfc">[^]*nfcSettingsSectionHtml\(\)/.test(settings), 'the old NFC sticker link / owner credential blocks survive only inside a folded legacy details');
 	const admin = read('client/js/util.admin.js');
 	const render = admin.slice(admin.indexOf('function render(body, state)'), admin.indexOf('function quickStartBlock()'));
-	assert.ok(render.indexOf('body.appendChild(quickStartBlock())') < render.indexOf('body.appendChild(brandBlock('), 'quickStart first in admin render');
+	const order = ['quickStartBlock()', 'tagsBlock(', 'notifyBlock(', 'accountBlock()'].map(k => render.indexOf('body.appendChild(' + k));
+	assert.ok(order.every(i => i >= 0) && order.every((v, i) => i === 0 || v > order[i - 1]), 'order: guide, stickers, alerts, account ' + order);
 });
 
-await test('the <ol> quick-start list has no duplicated numeric prefix in any language', () => {
+await test('the first-run guide has no numeric prefixes (it uses check marks) in any language', () => {
 	const admin = read('client/js/util.admin.js');
-	assert.match(admin, /el\('ol', 'admin-quickstart-list'\)/);
+	assert.match(admin, /el\('ul', 'admin-quickstart-list'\)/);
 	const i18n = read('client/js/util.i18n.js');
-	for (const k of ['admin.quickstart_1', 'admin.quickstart_2', 'admin.quickstart_3']) {
+	for (const k of ['admin.guide_step_tag', 'admin.guide_step_backup', 'admin.guide_step_notify', 'admin.guide_step_brand']) {
 		const hits = [...i18n.matchAll(new RegExp("'" + k + "':\\s*'([^']*)'", 'g'))];
 		assert.equal(hits.length, 5, k + ' must exist in 5 languages');
-		for (const [, v] of hits) assert.ok(!/^\s*\d+[.)、]\s*/.test(v), k + ' still has a numeric prefix: ' + v);
+		for (const [, v] of hits) assert.ok(!/^\s*\d+[.)、]\s*/.test(v), k + ' has a numeric prefix: ' + v);
 	}
 });
 
@@ -158,7 +158,9 @@ await test('test-notification sends the universal payload to Discord/Bark/Slack 
 		await adminCall(r, '/api/admin/notify', { url: 'https://ntfy.sh/my-topic', test: true });
 		assert.match(calls[1].opts.headers['Content-Type'], /^text\/plain/);
 		assert.ok(!calls[1].opts.body.trim().startsWith('{'), 'ntfy.sh gets plain text, not JSON');
-		assert.match(calls[1].opts.headers.Title, /test/i);
+		// 4.3.22: the Title header is fixed ASCII (a non-Latin-1 header value makes fetch throw); wording is in the body.
+		assert.match(calls[1].opts.headers.Title, /^[\x20-\x7e]+$/);
+		assert.ok(calls[1].opts.body.length > 10);
 
 		const prevFail = globalThis.fetch;
 		globalThis.fetch = async () => new Response('nope', { status: 404 });
@@ -244,13 +246,13 @@ await test('admin panel renders the notify input and test button for the owner',
 	body.id = 'admin-body';
 	rootEl.appendChild(body);
 	await m.bindAdminPanel(rootEl, OWNER);
-	assert.equal(body.children.length, 6, 'quickstart, brand, tags, backup, notify, advanced');
+	assert.equal(body.children.length, 5, '4.3.22: guide, stickers, alerts, account, more options');
 	assert.ok(body.children[0].className.includes('admin-quickstart'), 'quickstart is first');
 	const notify = body.querySelector('#admin-notify-block');
 	assert.ok(notify, 'notify block rendered');
 	assert.equal(notify.querySelector('#admin-notify-url').value, 'https://ntfy.sh/existing');
 	assert.ok(notify.querySelectorAll('nfc-copy-btn').length >= 2, 'save and test buttons');
-	const advanced = body.children[5];
+	const advanced = body.children[4];
 	assert.equal(advanced.tagName, 'DETAILS');
 	assert.equal(advanced.children[0].tagName, 'SUMMARY');
 	assert.ok(advanced.children[0].textContent.length > 0, 'summary is the first child and holds the title');

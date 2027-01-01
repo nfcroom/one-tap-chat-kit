@@ -121,9 +121,14 @@ if not "%RC%"=="0" (
 )
 
 set "LIVE_URL="
+rem -- Take only a word that starts with https:// and contains .workers.dev, so other
+rem -- words on the same line (for example a timing in brackets) are never read as the address.
 for /f "tokens=*" %%L in ('findstr /R /C:"https://.*\.workers\.dev" "%DEPLOY_LOG%"') do (
   set "LINE=%%L"
-  for /f "tokens=1 delims= " %%U in ("!LINE!") do set "LIVE_URL=%%U"
+  for %%U in (!LINE!) do (
+    set "TOK=%%~U"
+    if /I "!TOK:~0,8!"=="https://" if not "!TOK:.workers.dev=!"=="!TOK!" set "LIVE_URL=!TOK!"
+  )
 )
 if not defined LIVE_URL (
   echo       Deployed, but the address could not be read. Open:

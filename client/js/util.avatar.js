@@ -109,6 +109,11 @@ function createIllustrationSVG(userName) {
 	}).toString();
 }
 
+// What OTHER people see for this nickname: always the illustration, never a photo.
+export function createOthersViewSVG(userName) {
+	return createIllustrationSVG(userName || '');
+}
+
 // Public API — signature unchanged, all call sites keep working.
 export function createAvatarSVG(userName, isSelf = false) {
 	const name = userName || '';

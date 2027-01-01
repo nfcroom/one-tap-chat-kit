@@ -82,7 +82,8 @@ skewed clocks still agree on which room is "today".
 - **Transport:** WebSocket, with end-to-end encryption between clients.
 - **Storage:** no message history. Live messages exist only in memory. The only
   data kept is room settings, tag registry entries, branding, abuse reports
-  (metadata only), encrypted notes left for later — deleted once read or after
+  (metadata only), encrypted notes left for later — only the node owner can
+  read them; they stay until the owner deletes them or they expire after
   7 days — and encrypted table bottles, kept for at most 72 hours.
 - **Claimed once, by one click:** a node deployed with the button is claimed by
   the first person who clicks "Yes, this is my node" on it, and after that only
@@ -164,7 +165,7 @@ encrypted with a passphrase you choose (PBKDF2-SHA-256, 600,000 rounds; older
 150,000-round backups still open). To get back in from a new phone or browser,
 open the node and tap **Node owner? Restore access** under the login form, then pick
 the backup file and enter the passphrase. Alternatively, copy an **owner link**
-(Settings → Owner credential → Copy owner link) on a device that is already the owner and open it on the new one.
+(Settings → Node Admin → Account and backup → Copy owner link) on a device that is already the owner and open it on the new one.
 Losing the seed means rewriting every sticker. Use **Reset link** to invalidate a printed sticker without changing
 the table id.
 
@@ -188,13 +189,42 @@ Policy templates to adapt (do not ship them unchanged) live in
 [`docs/ACCEPTABLE-USE.md`](docs/ACCEPTABLE-USE.md) and
 [`docs/PRIVACY-POLICY.md`](docs/PRIVACY-POLICY.md).
 
+## Delivery guards (before you publish or ship a version)
+
+Two checks that the product leaves no trace of whoever sells it and does not depend
+on them at run time. Neither is part of `npm test` (one needs your own list of names,
+the other needs a browser); run both before each release.
+
+```
+npm run build
+SELLER_STRINGS="name1,name2,old-repo-name" npm run guard:seller -- --git    # or SELLER_STRINGS_FILE=...
+npm i --no-save puppeteer-core
+npx wrangler dev --port 8787 --local     # another terminal, a throw-away node
+BASE_URL=http://localhost:8787 CHROME_PATH=/path/to/chrome npm run guard:egress
+```
+
+- `guard:seller` searches `dist/`, `worker/`, `client/`, the README, both manuals,
+  `docs/`, the setup page `site/`, `.github/` and the config files for the names you give it (any case; a two-word name
+  also in its other spellings), for account-specific `*.workers.dev` addresses, real
+  e-mail addresses and GitHub account paths. `--git` also checks commit authors,
+  remotes and tags. Keep the list of names outside the repository: a list of the
+  seller's names would itself be a trace. `.gitignore` already skips `seller-strings*`.
+  The one GitHub path it lets through is the repository you put in `site/config.js`.
+- `guard:egress` opens the entry page, a tag link, the owner view and Node Admin in
+  a real browser and fails on any request, WebSocket included, that goes anywhere
+  other than the node itself. It also fails on an attempt the page's
+  Content-Security-Policy blocked. It creates a tag on the node it is pointed at.
+- `npm test` includes `test/guard.test.mjs`, which checks that both guards catch what
+  they claim and that the Worker has exactly two outbound call sites (the alert and
+  abuse-report webhooks).
+
 ## Tests
 
 ```
 npm test
 ```
 
-Install dependencies first (`npm install`), then run the suites. Twenty-six
+Install dependencies first (`npm install`), then run the suites. Thirty-eight
 suites run with plain Node, no test framework:
 
 - `test/aead.test.mjs` — RFC 8439 vectors, tamper rejection, and 200 random
@@ -257,6 +287,27 @@ suites run with plain Node, no test framework:
 - `test/tagproof.test.mjs` — the tag key check against a real `ChatRoom`: new
   and reset tags demand the proof, older tags still admit the link, the public
   tag endpoint never exposes the stored hash.
+- `test/harden419.test.mjs` — the admin quick-start strip, the offline-message length
+  warning while typing, and the owner-only https webhook settings.
+- `test/alone-behavior.test.mjs` — drives the real room state machine through two
+  people entering and one leaving, and takes the composer's actual "alone" branch.
+- `test/notify-label.test.mjs` — an alert names the sticker used and follows the
+  owner's language, and never carries message plaintext.
+- `test/harden422.test.mjs` — Node Admin simplification, short tag links, remembered
+  nickname and ntfy header safety.
+- `test/harden423.test.mjs` — the offline-message mailbox: owner-only delivery and
+  deletion, reading never deletes, "saved" only after the Worker's receipt.
+- `test/harden424.test.mjs` — the owner reads notes left in earlier rotation periods.
+- `test/harden425.test.mjs` — the doorbell policy: a visitor cannot learn of or reach
+  another visitor, decided by the Worker.
+- `test/harden426.test.mjs` — webhook hardening: public https only, no redirects, short
+  timeouts.
+- `test/harden429.test.mjs` — the "I'm the owner" entry on the visitor page.
+- `test/harden430.test.mjs` — notes left under an old link version stay readable,
+  deletable and purgeable after a reset.
+- `test/harden431.test.mjs` — a reset or "Turn off" ends the live visitors, late writes
+  are refused, the purge covers every version and says so honestly, the version
+  ceiling, history read in slices, and rotation edits.
 
 ## Credits and license
 

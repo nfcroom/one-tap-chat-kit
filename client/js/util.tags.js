@@ -36,6 +36,8 @@ function unb64url(str) {
 }
 
 // TAG_ID is public and short so the link stays small; TAG_KEY is the secret.
+import { entryName } from './util.profile.js';
+
 export const TAG_ID_BYTES = 6;      // 8 base64url chars
 export const TAG_KEY_BYTES = 18;    // 24 base64url chars
 
@@ -106,13 +108,26 @@ export function currentFlowTag() {
 	return readCtx(FLOW_TAG_LS);
 }
 
+// Whether new tag links carry the drift-bottle group key (`&g=…`, +47 bytes).
+// Off by default: with it, a link on a default *.workers.dev address is ~146
+// bytes and no longer fits an NTAG213 sticker (144). Chat, offline notes and
+// alerts do not need it — only throwing bottles between tags does.
+export const LINK_BOTTLES_LS = 'nfc_link_bottles';
+export function getLinkBottles() {
+	try { return localStorage.getItem(LINK_BOTTLES_LS) === '1'; } catch (e) { return false; }
+}
+export function setLinkBottles(on) {
+	try { localStorage.setItem(LINK_BOTTLES_LS, on ? '1' : '0'); } catch (e) { /* private mode */ }
+}
+
 // Build the link that gets written to the tag. The version is part of the
 // link so that "Reset link" can really invalidate a printed sticker: the
 // server compares it with the tag's current version at join time.
-export function buildTagLink(tagId, tagKey, base, version = 1) {
+export function buildTagLink(tagId, tagKey, base, version = 1, opts) {
 	const origin = (base || window.location.origin).replace(/\/+$/, '');
 	const v = Math.max(1, Math.min(9999, Number(version) || 1));
-	const g = currentFlowGroup();
+	const withBottles = opts && opts.bottles !== undefined ? !!opts.bottles : getLinkBottles();
+	const g = withBottles ? currentFlowGroup() : '';
 	const tail = g ? `&g=${encodeURIComponent(g)}` : '';
 	return `${origin}/#t=${encodeURIComponent(tagId)}&k=${encodeURIComponent(tagKey)}&v=${v}${tail}`;
 }
@@ -200,7 +215,7 @@ export function parseTagHash(rawHash) {
 	if (!isValidTagId(tagId) || !isValidTagKey(tagKey)) return null;
 
 	let name = (params.get('name') || '').trim();
-	if (!name) name = 'Guest_' + Math.random().toString(36).slice(2, 6).toUpperCase();
+	if (!name) name = entryName();
 
 	// Older stickers have no &v=; they are version 1.
 	const versionRaw = (params.get('v') || '').trim();

@@ -31,8 +31,9 @@ room.
 - the room identifier, which is a one-way hash derived from the room name;
 - when someone is connected, so it can deliver messages and show who is present;
 - the network address of the connection, held in memory only, for rate limiting;
-- an encrypted note left for a later visitor, kept until it is read or expires
-  (up to 7 days by default), which the server cannot decrypt;
+- an encrypted note left for a later visitor, kept until the node owner deletes it
+  or it expires (up to 7 days by default); reading it does not delete it. The
+  server cannot decrypt it;
 - an abuse report, if a visitor sends one: the room identifier, the time, a
   fixed reason code and a coarse hash of the network address;
 - a table bottle: encrypted text and a coarse hashed network address (for rate
@@ -69,7 +70,7 @@ No analytics, advertising, or tracking scripts run in the app.
 | Data | Kept for |
 | --- | --- |
 | Room settings (lifetime, owner flag) | Until the room is closed or the node is deleted |
-| Encrypted note left for later | Until read, or up to 7 days |
+| Encrypted note left for later | Until the node owner deletes it, or up to 7 days |
 | Encrypted table bottle | 72 hours, swept by a 6-hour cleanup alarm |
 | Abuse reports (and any attached text) | `[STATE YOUR RETENTION, e.g. 90 days]` |
 | Connection addresses | In memory only, for the duration of the connection |

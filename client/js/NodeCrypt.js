@@ -41,6 +41,7 @@ class NodeCrypt {
 			onOwnerSecret: callbacks.onOwnerSecret || null,
 			onMailbox: callbacks.onMailbox || null,
 			onMailboxReply: callbacks.onMailboxReply || null,
+			onMailboxHistory: callbacks.onMailboxHistory || null,
 		};
 		this.SERVER_KEY_STORAGE = 'nodecrypt_server_key_fp';
 		try {
@@ -181,6 +182,7 @@ class NodeCrypt {
 		this.callbacks.onServerKeyMismatch = null;
 		this.callbacks.onMailbox = null;
 		this.callbacks.onMailboxReply = null;
+		this.callbacks.onMailboxHistory = null;
 		this.clientEc = null;
 		this.serverKeys = null;
 		this.serverShared = null;
@@ -382,6 +384,12 @@ class NodeCrypt {
 		if (serverDecrypted.a === 'b' && this.isArray(serverDecrypted.p)) {
 			if (this.callbacks.onMailbox) {
 				try { this.callbacks.onMailbox(serverDecrypted.p) } catch (error) { this.logEvent('onMessage-mailbox-callback', error, 'error') }
+			}
+			return
+		}
+		if (serverDecrypted.a === 'h') {
+			if (this.callbacks.onMailboxHistory) {
+				try { this.callbacks.onMailboxHistory(serverDecrypted) } catch (error) { this.logEvent('onMessage-mailbox-history-callback', error, 'error') }
 			}
 			return
 		}
@@ -626,19 +634,35 @@ class NodeCrypt {
 		}, this.serverShared));
 	}
 
-	// Leave an encrypted offline message / confirm receipt of delivered ones
+	// Leave an encrypted offline message / delete ones the owner has read
 	putMailbox(blob, requestId) {
 		if (!this.serverShared) return false;
 		return this.sendMessage(this.encryptServerMessage({ a: 'p', m: blob, i: requestId }, this.serverShared));
 	}
-	ackMailbox(ids) {
+	// Reading does not delete. Only the node owner may delete, and the Worker
+	// refuses anyone else, so this never runs on its own after a read.
+	// `day` names an earlier rotation period of this tag (history notes); leave
+	// it out for notes of the room we are in.
+	deleteMailbox(ids, requestId, day, version) {
 		if (!this.serverShared || !ids || !ids.length) return false;
-		return this.sendMessage(this.encryptServerMessage({ a: 'k', p: ids }, this.serverShared));
+		const msg = { a: 'k', p: ids, i: requestId };
+		if (day !== undefined && day !== null) msg.d = day;
+		if (version !== undefined && version !== null) msg.v = version;
+		return this.sendMessage(this.encryptServerMessage(msg, this.serverShared));
+	}
+	// Owner only: ask for notes left in earlier rotation periods of this tag.
+	requestMailboxHistory(requestId, cursor) {
+		if (!this.serverShared) return false;
+		const msg = { a: 'h', i: requestId };
+		if (Number.isInteger(cursor) && cursor > 0) msg.c = cursor;
+		return this.sendMessage(this.encryptServerMessage(msg, this.serverShared));
 	}
 
 	// Send a message to all channels
 	// 向所有频道发送消息
-	sendChannelMessage(type, data) {
+	// `requestId` asks the Worker for a receipt ('msg' reply): used by visitors of
+	// a doorbell tag so a message sent as the owner drops offline is not lost.
+	sendChannelMessage(type, data, requestId) {
 		if (this.serverShared) {
 			try {
 				let payloads = {};
@@ -655,10 +679,9 @@ class NodeCrypt {
 					}
 				}
 				if (Object.keys(payloads).length > 0) {
-					const payload = this.encryptServerMessage({
-						a: 'w',
-						p: payloads,
-					}, this.serverShared);
+					const wire = { a: 'w', p: payloads };
+					if (requestId) wire.i = String(requestId).slice(0, 64);
+					const payload = this.encryptServerMessage(wire, this.serverShared);
 					if (!this.isOpen() || payload.length === 0 || payload.length > (8 * 1024 * 1024)) {
 						return (false)
 					}

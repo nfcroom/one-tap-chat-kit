@@ -13,11 +13,12 @@
 // Everything after "#" stays in the browser and is never sent to the server.
 
 import { t } from './util.i18n.js';
+import { entryName } from './util.profile.js';
 import { showConfirm } from './util.dialog.js';
 import { isValidOwnerSecret, saveOwnerSecret, getOwnerSecret } from './util.roomkeys.js';
 import { getMasterSeed } from './util.seed.js';
 import { ensureOwnerFlowGroup } from './util.flow.js';
-import { readOwnerLink, buildOwnerLink, promptSeedIfMissing } from './util.restore.js';
+import { readOwnerLink, buildOwnerLink, promptSeedIfMissing, resumeStashedTagVisit } from './util.restore.js';
 import {
 	parseTagHash, buildTagLink, fetchTagInfo, localDayIndex,
 	newTagId, newTagKey, isValidTagId, isValidTagKey, deriveTagRoom, deriveTagKey,
@@ -66,6 +67,13 @@ export function injectStyles() {
 		.ui-btn-primary:hover { background: var(--color-accent-hover, #4338ca) !important; }
 		.ui-btn-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 14px; }
 		.ui-btn-row .nfc-copy-btn { flex: 0 0 auto; }
+		.visitor-only-notice {
+			text-align: left; margin: 0 0 14px; padding: 12px 14px;
+			border-radius: 12px; background: var(--color-fill, #f2f4f8);
+			border: 1px solid var(--field-border, #dfe3ee);
+		}
+		.visitor-only-title { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--color-label, #111827); }
+		.visitor-only-desc { margin: 0; font-size: 13px; line-height: 1.5; color: var(--color-label-secondary, #6b7280); }
 		.nfc-preview {
 			margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-control, 11px);
 			background: var(--field-bg, #f7f8fc); color: var(--color-label, #111827);
@@ -162,7 +170,7 @@ export function parseNfcHash(rawHash) {
 	const ownerRaw = (params.get('owner') || '').trim();
 	const ownerSecret = isValidOwnerSecret(ownerRaw) ? ownerRaw : null;
 	if (!name) {
-		name = 'Guest_' + Math.random().toString(36).slice(2, 6).toUpperCase();
+		name = entryName();
 	}
 	return { room, pwd, name, ownerSecret };
 }
@@ -288,6 +296,9 @@ export function __resetEntryHandledForTests() { entryHandled = false; }
 
 export async function applyNfcHash() {
 	injectStyles();
+	// After "I'm the owner — restore access" on a tag page the tab reloads with no fragment;
+	// put the tag link back (once) so the visit continues in the same room.
+	resumeStashedTagVisit();
 	if (window.location.hash && window.location.hash.length > 1) entryHandled = true;
 
 	// A claim token in the fragment means "I am the person who just deployed
@@ -463,10 +474,17 @@ export async function maybePromptClaim() {
 	if (claimInProgress) return;
 	if (!data || document.getElementById('claim-panel')) return;
 	if (data.claimed === true) {
+		let isOwner = false;
+		try { isOwner = isValidOwnerSecret(getOwnerSecret()); } catch (e) {}
+		if (!isOwner) {
+			// A claimed bare address is not an invitation to create rooms: only
+			// the owner (owner credential) or a sticker link can open one. Tell
+			// visitors to tap the sticker instead of offering a form that fails.
+			showVisitorOnlyNotice();
+			return;
+		}
 		try {
-			if (isValidOwnerSecret(getOwnerSecret()) && localStorage.getItem('nfc_wizard_dismissed') !== '1') {
-				showPostClaimWizard();
-			}
+			if (localStorage.getItem('nfc_wizard_dismissed') !== '1') showPostClaimWizard();
 		} catch (e) {}
 		return;
 	}
@@ -564,6 +582,26 @@ export async function maybePromptClaim() {
 	(input || button).focus();
 }
 
+
+function showVisitorOnlyNotice() {
+	if (typeof document === 'undefined') return;
+	const form = document.getElementById('login-form');
+	if (!form || !form.parentNode || document.getElementById('visitor-only-notice')) return;
+	injectStyles();
+	const box = document.createElement('div');
+	box.id = 'visitor-only-notice';
+	box.className = 'visitor-only-notice';
+	const title = document.createElement('p');
+	title.className = 'visitor-only-title';
+	title.textContent = t('visitor.owner_only_title', 'This node is private');
+	const desc = document.createElement('p');
+	desc.className = 'visitor-only-desc';
+	desc.textContent = t('visitor.owner_only_desc',
+		'Visitors join by tapping the NFC sticker or opening the room link shared by the owner. To administer this node, restore your owner access below.');
+	box.append(title, desc);
+	form.parentNode.insertBefore(box, form);
+	form.style.display = 'none';
+}
 
 function showPostClaimWizard() {
 	if (typeof document === 'undefined' || document.getElementById('claim-panel')) return;
