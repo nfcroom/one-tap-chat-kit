@@ -603,6 +603,7 @@ function showVisitorOnlyNotice() {
 	form.style.display = 'none';
 }
 
+
 function showPostClaimWizard() {
 	if (typeof document === 'undefined' || document.getElementById('claim-panel')) return;
 	const form = document.getElementById('login-form');

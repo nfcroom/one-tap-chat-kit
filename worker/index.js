@@ -455,7 +455,33 @@ const BOTTLE_MAX_PER_TAG = 50;
 const BOTTLE_MAX_CIPHER_CHARS = 4096;
 const BOTTLE_RL_MS = 30 * 1000;
 const BAN_TTL_MS = 7 * 24 * 3600 * 1000;
+// The page may open network connections to its own address only. The WebSocket origin is
+// written out (wss://this-host) because older Safari does not let 'self' cover a
+// WebSocket to the same host; a bare `ws:` / `wss:` would allow any host. The policy is
+// set here, per response, and not in a <meta> tag: the page cannot know its own host at
+// build time, and two policies would have to agree (the stricter one wins).
+function contentSecurityPolicy(url) {
+	const socket = (url.protocol === 'https:' ? 'wss://' : 'ws://') + url.host;
+	return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' " + socket + "; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+}
+
 const ALARM_INTERVAL_MS = 6 * 3600 * 1000;
+// A sweep that stopped because it reached its work limit (so there is more to clean)
+// comes back soon; one that failed waits the normal interval, so a fault cannot turn
+// into a tight loop.
+const ALARM_CONTINUE_MS = 5 * 60 * 1000;
+// Keys looked at per prefix per sweep. Each prefix has its own allowance and its own
+// place to resume, so one prefix with a huge backlog cannot starve the others.
+const ALARM_SCAN_PER_PREFIX = 1000;
+
+// Every multi-key delete goes through here: a Durable Object delete takes at most 128
+// keys per call, so longer lists are cut up. Duplicates and empty keys are dropped.
+// This is the only place in the Worker that calls storage.delete directly.
+async function deleteKeys(storage, keys) {
+	const list = Array.from(new Set([].concat(keys))).filter((k) => typeof k === 'string' && k !== '');
+	for (let i = 0; i < list.length; i += 128) await storage.delete(list.slice(i, i + 128));
+	return list.length;
+}
 
 // Per-IP guard for bottle writes.
 const BOTTLE_IP_RL_MS = 10 * 1000;
@@ -575,7 +601,7 @@ export default {
 
 		const assetRes = await env.ASSETS.fetch(request);
 		const secHeaders = new Headers(assetRes.headers);
-		secHeaders.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+		secHeaders.set('Content-Security-Policy', contentSecurityPolicy(url));
 		secHeaders.set('X-Content-Type-Options', 'nosniff');
 		secHeaders.set('Referrer-Policy', 'no-referrer');
 		secHeaders.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
@@ -629,44 +655,74 @@ export class ChatRoom {
 
 	// One sweep for every bounded collection. Durable Object storage has no
 	// per-key expiry, so this alarm is the single source of truth for cleanup.
+	//  - Whatever happens, the next alarm is set (a failure must not end the cleanup).
+	//  - Each prefix is looked at separately, ALARM_SCAN_PER_PREFIX keys per sweep,
+	//    resuming where it stopped: a prefix with a huge backlog cannot starve the others.
+	//  - Work left over: the next sweep comes soon. A failure: the normal interval.
 	async alarm() {
-		const now = Date.now();
-		const stale = [];
+		let delay = ALARM_INTERVAL_MS;
+		try {
+			const { more, failed } = await this.sweepStorage(Date.now());
+			if (more && !failed) delay = ALARM_CONTINUE_MS;
+		} catch (error) {
+			logEvent('alarm', error, 'error');
+		} finally {
+			try { await this.state.storage.setAlarm(Date.now() + delay); } catch (error) { logEvent('alarm-rearm', error, 'error'); }
+		}
+	}
+
+	// True when `key` (holding `v`) under `prefix` is past its lifetime.
+	isStaleKey(prefix, key, v, now) {
+		if (prefix === 'report:') return !!v && now - (v.ts || 0) > 30 * 24 * 3600 * 1000;
+		if (prefix === 'pause:') return !!v && v.until !== 0 && Number(v.until) < now;
+		if (prefix === 'ban:') return !v || Number(v.until || v.ts || 0) < now;
+		if (prefix === 'mb:') return !v || now - (v.ts || 0) > MAILBOX_TTL_MS;
+		if (prefix === 'meta:') {
+			const channel = key.slice(5);
+			if (this.channels && this.channels[channel]) return false;
+			const touched = Math.max(Number(v && v.emptySince) || 0, Number(v && v.createdAt) || 0);
+			if (!v || !v.exists) return now - touched > 24 * 3600 * 1000;
+			return !!(v.ttlHours > 0 && v.emptySince
+				&& now - v.emptySince > v.ttlHours * 3600 * 1000 + 7 * 24 * 3600 * 1000);
+		}
+		if (prefix === 'flow:') return !v || !v.c || now - (v.ts || 0) > FLOW_TTL_MS;
+		if (prefix === 'claimrl:') return !v || now - (v.ts || 0) > CLAIM_FAIL_WINDOW_MS;
+		if (prefix === 'flowrl:' || prefix === 'flowipl:' || prefix === 'flowthread:') return !v || now - (v.ts || 0) > FLOW_DAY_MS;
+		return !v || now - (v.ts || Number(v)) > (prefix === 'bottle:' ? BOTTLE_TTL_MS : 60 * 1000);
+	}
+
+	// One pass over every prefix. Returns { more, failed }: `more` when some prefix hit
+	// its allowance (there may be more to clean), `failed` when any step threw (the
+	// other prefixes still ran).
+	async sweepStorage(now) {
 		const prefixes = ['bottle:', 'ban:', 'pause:', 'reportrl:', 'bottlerl:', 'bottleiprl:', 'claimrl:', 'report:', 'mb:', 'meta:', 'flow:', 'flowrl:', 'flowipl:', 'flowthread:', 'getrl:'];
+		let cursors = {};
+		try { cursors = (await this.state.storage.get('alarmcursor')) || {}; } catch (error) { cursors = {}; }
+		let more = false;
+		let failed = false;
 		for (const prefix of prefixes) {
-			const list = await this.state.storage.list({ prefix });
-			for (const [key, v] of list) {
-				if (prefix === 'report:') {
-					if (v && now - (v.ts || 0) > 30 * 24 * 3600 * 1000) stale.push(key);
-				} else if (prefix === 'pause:') {
-					if (v && v.until !== 0 && Number(v.until) < now) stale.push(key);
-				} else if (prefix === 'ban:') {
-					if (!v || Number(v.until || v.ts || 0) < now) stale.push(key);
-				} else if (prefix === 'mb:') {
-					if (!v || now - (v.ts || 0) > MAILBOX_TTL_MS) stale.push(key);
-				} else if (prefix === 'meta:') {
-					const channel = key.slice(5);
-					if (this.channels && this.channels[channel]) continue;
-					const touched = Math.max(Number(v && v.emptySince) || 0, Number(v && v.createdAt) || 0);
-					if (!v || !v.exists) {
-						if (now - touched > 24 * 3600 * 1000) stale.push(key);
-					} else if (v.ttlHours > 0 && v.emptySince
-						&& now - v.emptySince > v.ttlHours * 3600 * 1000 + 7 * 24 * 3600 * 1000) {
-						stale.push(key);
-					}
-				} else if (prefix === 'flow:') {
-					if (!v || !v.c || now - (v.ts || 0) > FLOW_TTL_MS) stale.push(key);
-				} else if (prefix === 'claimrl:') {
-					if (!v || now - (v.ts || 0) > CLAIM_FAIL_WINDOW_MS) stale.push(key);
-				} else if (prefix === 'flowrl:' || prefix === 'flowipl:' || prefix === 'flowthread:') {
-					if (!v || now - (v.ts || 0) > FLOW_DAY_MS) stale.push(key);
-				} else if (!v || now - (v.ts || Number(v)) > (prefix === 'bottle:' ? BOTTLE_TTL_MS : 60 * 1000)) {
-					stale.push(key);
+			try {
+				const options = { prefix, limit: ALARM_SCAN_PER_PREFIX };
+				if (typeof cursors[prefix] === 'string' && cursors[prefix].startsWith(prefix)) options.startAfter = cursors[prefix];
+				const list = await this.state.storage.list(options);
+				const stale = [];
+				let last = null;
+				for (const [key, v] of list) {
+					last = key;
+					if (this.isStaleKey(prefix, key, v, now)) stale.push(key);
 				}
+				if (stale.length) await deleteKeys(this.state.storage, stale);
+				if (list.size >= ALARM_SCAN_PER_PREFIX) { cursors[prefix] = last; more = true; } else delete cursors[prefix];
+			} catch (error) {
+				failed = true;
+				logEvent('alarm-prefix', error, 'error');
 			}
 		}
-		if (stale.length) await this.state.storage.delete(stale);
-		await this.state.storage.setAlarm(Date.now() + ALARM_INTERVAL_MS);
+		try {
+			if (Object.keys(cursors).length) await this.state.storage.put('alarmcursor', cursors);
+			else await deleteKeys(this.state.storage, 'alarmcursor');
+		} catch (error) { failed = true; logEvent('alarm-cursor', error, 'error'); }
+		return { more, failed };
 	}
 
 	async ensureKeyPair() {
@@ -974,11 +1030,11 @@ export class ChatRoom {
 		}
 		if (tagUpdate && method === 'DELETE') {
 			const id = tagUpdate[1];
-			await this.state.storage.delete('tag:' + id);
+			await deleteKeys(this.state.storage, 'tag:' + id);
 			const indexed = await this.state.storage.list({ prefix: 'rh:' });
 			const stale = [];
 			for (const [key, v] of indexed) if (v && v.t === id) stale.push(key);
-			if (stale.length) await this.state.storage.delete(stale);
+			if (stale.length) await deleteKeys(this.state.storage, stale);
 			return json({ ok: true });
 		}
 		const tagReset = path.match(/^\/api\/admin\/tag\/([A-Za-z0-9_-]{6,24})\/reset$/);
@@ -1025,7 +1081,7 @@ export class ChatRoom {
 				if (!v || !v.c || now - (v.ts || 0) > BOTTLE_TTL_MS) { stale.push(key); continue; }
 				items.push({ tag: key.split(':')[1], id: v.id, ts: v.ts });
 			}
-			if (stale.length) await this.state.storage.delete(stale);
+			if (stale.length) await deleteKeys(this.state.storage, stale);
 			items.sort((a, b) => b.ts - a.ts);
 			return json({ ok: true, bottles: items.slice(0, 200) });
 		}
@@ -1034,7 +1090,7 @@ export class ChatRoom {
 			const tag = String((body && body.tag) || '').slice(0, 24);
 			const id = String((body && body.id) || '');
 			if (!LIMITS.tagIdPattern.test(tag) || !/^[\w-]+$/.test(id)) return json({ ok: false, error: 'bad_request' }, 400);
-			await this.state.storage.delete('bottle:' + tag + ':' + id);
+			await deleteKeys(this.state.storage, 'bottle:' + tag + ':' + id);
 			return json({ ok: true });
 		}
 		if (path === '/api/admin/bottle/ban' && method === 'POST') {
@@ -1076,7 +1132,7 @@ export class ChatRoom {
 
 		if (path === '/api/admin/reports/clear' && method === 'POST') {
 			const list = await this.state.storage.list({ prefix: 'report:' });
-			if (list.size) await this.state.storage.delete([...list.keys()]);
+			if (list.size) await deleteKeys(this.state.storage, [...list.keys()]);
 			return json({ ok: true });
 		}
 
@@ -1125,7 +1181,7 @@ export class ChatRoom {
 		const list = await this.state.storage.list({ prefix: 'report:' });
 		if (list.size > REPORT_MAX) {
 			const keys = [...list.keys()].sort();
-			await this.state.storage.delete(keys.slice(0, list.size - REPORT_MAX));
+			await deleteKeys(this.state.storage, keys.slice(0, list.size - REPORT_MAX));
 		}
 
 		this.notifyReport(room, reason);
@@ -1799,7 +1855,7 @@ export class ChatRoom {
 			if (dh && v.dh === dh) continue;
 			items.push({ id: v.id, c: v.c, ts: v.ts });
 		}
-		if (stale.length) await this.state.storage.delete(stale);
+		if (stale.length) await deleteKeys(this.state.storage, stale);
 		items.sort((a, b) => b.ts - a.ts);
 		return json({ ok: true, bottles: items.slice(0, BOTTLE_MAX_PER_TAG) });
 	}
@@ -1846,7 +1902,7 @@ export class ChatRoom {
 			if (!v || now - (v.ts || 0) > BOTTLE_TTL_MS) stale.push(key);
 			else { count++; if (v.ih === ipHash) fromThisIp++; }
 		}
-		if (stale.length) await this.state.storage.delete(stale);
+		if (stale.length) await deleteKeys(this.state.storage, stale);
 		if (fromThisIp >= BOTTLE_IP_MAX_PER_TAG) return json({ ok: false, error: 'rate_limited' }, 429);
 		if (count >= BOTTLE_MAX_PER_TAG) return json({ ok: false, error: 'full' }, 403);
 
@@ -1913,7 +1969,7 @@ export class ChatRoom {
 			// `from` only tells a reply where to land; the client never renders it.
 			items.push({ id: v.id, tid: v.tid || v.id, c: v.c, r: Number(v.r) || 1, from: v.from || '' });
 		}
-		if (stale.length) await this.state.storage.delete(stale);
+		if (stale.length) await deleteKeys(this.state.storage, stale);
 		items.sort((a, b) => String(b.id).localeCompare(String(a.id)));
 		return json({ ok: true, bottles: items.slice(0, FLOW_MAX_PER_TAG) });
 	}
@@ -1996,7 +2052,7 @@ export class ChatRoom {
 		for (const [key, v] of list) {
 			if (!v || now - (v.ts || 0) > FLOW_TTL_MS) stale.push(key); else count++;
 		}
-		if (stale.length) await this.state.storage.delete(stale);
+		if (stale.length) await deleteKeys(this.state.storage, stale);
 		if (count >= FLOW_MAX_PER_TAG) return json({ ok: false, error: 'full' }, 403);
 
 		await this.state.storage.put(rlKey, { n: rl.n + 1, ts: rl.ts || now });
@@ -2115,7 +2171,7 @@ export class ChatRoom {
 				for (const [key, v] of list) {
 					if (!v || now - v.ts > MAILBOX_TTL_MS) stale.push(key); else count++;
 				}
-				if (stale.length) await this.state.storage.delete(stale);
+				if (stale.length) await deleteKeys(this.state.storage, stale);
 				if (count >= MAILBOX_MAX) return { ok: false, e: 'full' };
 
 				const id = String(now).padStart(14, '0') + '-' + generateClientId().slice(0, 8);
@@ -2154,7 +2210,7 @@ export class ChatRoom {
 				if (v.d && v.d === client.deviceId) continue;
 				out.push({ i: v.id, m: v.m, t: v.ts });
 			}
-			if (stale.length) await this.state.storage.delete(stale);
+			if (stale.length) await deleteKeys(this.state.storage, stale);
 			return out;
 		});
 		if (items.length && this.clients[clientId]) {
@@ -2190,9 +2246,9 @@ export class ChatRoom {
 						const list = await this.state.storage.list({ prefix });
 						for (const [key, v] of list) if (v && wanted.has(v.id)) doomed.push(key);
 					}
-					if (doomed.length) await this.state.storage.delete(doomed);
+					if (doomed.length) await deleteKeys(this.state.storage, doomed);
 				});
-			} else if (keys.length) await this.withMailboxLock(() => this.state.storage.delete(keys));
+			} else if (keys.length) await this.withMailboxLock(() => deleteKeys(this.state.storage, keys));
 		} catch (error) {
 			logEvent('mailbox-delete', error, 'error');
 			return this.mailboxReply(client, d, false, 'error', null, 'del');
@@ -2263,7 +2319,7 @@ export class ChatRoom {
 					}
 					if (items.length) out.push({ d: day, v: ver, n: items });
 				}
-				if (stale.length) await this.state.storage.delete(stale);
+				if (stale.length) await deleteKeys(this.state.storage, stale);
 				return { out, itemsCut };
 			});
 		} catch (error) {
@@ -2291,15 +2347,14 @@ export class ChatRoom {
 					for (const key of found.keys()) doomed.push(key);
 				}
 			}
-			// A Durable Object delete takes at most 128 keys at a time.
-			for (let i = 0; i < doomed.length; i += 128) await this.state.storage.delete(doomed.slice(i, i + 128));
+			await deleteKeys(this.state.storage, doomed);
 		});
 		return !cut;
 	}
 
 	clearMailbox(channel) {
 		this.withMailboxLock(() => this.state.storage.list({ prefix: 'mb:' + channel + ':' })
-			.then((list) => list.size ? this.state.storage.delete([...list.keys()]) : null))
+			.then((list) => list.size ? deleteKeys(this.state.storage, [...list.keys()]) : null))
 			.catch((e) => logEvent('clear-mailbox', e, 'error'));
 	}
 

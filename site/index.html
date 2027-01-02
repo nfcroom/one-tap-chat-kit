@@ -356,7 +356,7 @@
 
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="/">
+    <a class="brand" href="./">
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none"><path d="M6 8.5a8 8 0 0 1 0 7M9.5 6a12 12 0 0 1 0 12M13 3.5a16 16 0 0 1 0 17" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="17.5" cy="12" r="1.8" fill="currentColor"/></svg>
       </span>
@@ -456,6 +456,7 @@
           </a>
           <span style="font-size:12.5px;color:var(--ink-3);" data-i18n="no_install">no install needed</span>
         </div>
+        <p class="muted" data-portable-note hidden role="status" style="font-size:13px;color:var(--ink-3);margin:8px 0 0;"></p>
         <p style="font-size:13px;color:var(--ink-3);margin:0;" data-i18n-html="portable_desc">Prefer not to connect GitHub? Unzip the portable build, double-click <code>deploy.cmd</code> and follow the prompts.</p>
         <details>
           <summary data-i18n="s1_sub_q">Brand-new Cloudflare account?</summary>
@@ -725,7 +726,17 @@
   // Links into the kit's own documents are written as {{repo}}/blob/main/FILE and
   // filled in from config.js, so no account name is built into this page. With no
   // repository configured they become inert (#) instead of pointing anywhere.
-  var repoBase = (cfg.deployRepo || '').toString().trim();
+  // config.js is filled in by hand: accept only what looks like owner/repo and an https
+  // address, so a typo or stray character cannot end up inside the page's markup.
+  function cleanRepo(value) {
+    var v = (value || '').toString().trim();
+    return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(v) ? v : '';
+  }
+  function cleanHttps(value) {
+    var v = (value || '').toString().trim();
+    return /^https:\/\/[^\s"'<>]+$/.test(v) ? v : '';
+  }
+  var repoBase = cleanRepo(cfg.deployRepo);
   repoBase = repoBase ? 'https://github.com/' + repoBase : '';
   function fillRepo(html) {
     var out = html.replace(/\{\{repo\}\}([^"']*)/g, function (_, rest) { return repoBase ? repoBase + rest : '#'; });
@@ -772,7 +783,7 @@
     });
   }
 
-  var repo = (cfg.deployRepo || '').toString().trim();
+  var repo = cleanRepo(cfg.deployRepo);
   var deployUrl = repo
     ? 'https://deploy.workers.cloudflare.com/?url=https://github.com/' + repo
     : '';
@@ -799,6 +810,13 @@
         ? '尚未配置仓库：请先打开 site/config.js，将 deployRepo 设为存放本套件的公开仓库（例如 "yourname/your-repo"）。'
         : 'Not configured yet: open site/config.js and set deployRepo to the public repository that holds this kit, for example "yourname/your-repo".';
     }
+    var portableText = portable ? '' : (curLang === 'zh'
+      ? '尚未配置下载地址：请先打开 site/config.js，将 portableUrl 设为便携部署包的 https 下载链接。'
+      : 'Not configured yet: open site/config.js and set portableUrl to the https download link of the portable deployer.');
+    document.querySelectorAll('[data-portable-note]').forEach(function (note) {
+      note.textContent = portableText;
+      note.hidden = !portableText;
+    });
     document.querySelectorAll('[data-deploy-note]').forEach(function (note) {
       note.textContent = text;
       // The note under the hero button only appears when the button is switched off,
@@ -807,7 +825,7 @@
     });
   }
 
-  var portable = (cfg.portableUrl || '').toString().trim();
+  var portable = cleanHttps(cfg.portableUrl);
   document.querySelectorAll('[data-portable]').forEach(function (el) {
     if (portable) {
       el.href = portable;

@@ -681,9 +681,9 @@ left under the old link, which cannot be undone.
   sees everyone, exactly as before.
 - Changing it applies at once to people already in the room. In a doorbell room a
   visitor's message becomes a note when the owner is offline and goes straight to
-  the owner when he is online; if the owner drops offline at the instant a message
+  the owner while the owner is online; if the owner drops offline at the instant a message
   is sent, it is turned into a note instead of being lost.
-- In a doorbell room, pictures and files reach the owner only while he is online
+- In a doorbell room, pictures and files reach the owner only while the owner is online
   (they cannot be left as notes).
 
 **Lost your owner access?** First restore your encrypted Owner backup: open the

@@ -1,4 +1,15 @@
 @echo off
+setlocal EnableExtensions DisableDelayedExpansion
+rem -- A folder name containing an exclamation mark would be damaged by delayed expansion
+rem -- (used further down), so check for it first, while expansion is still off.
+set "HERE=%~dp0"
+if not "%HERE:!=%"=="%HERE%" (
+  echo This folder path contains an exclamation mark, which this script cannot handle:
+  echo   %HERE%
+  echo Move or unzip the folder to a path without it, for example C:\nfc-chat, and run deploy.cmd again.
+  pause
+  exit /b 1
+)
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul 2>&1
 title NFC Chat - Deploy
@@ -103,9 +114,11 @@ if errorlevel 1 (
 rem -- Step 5b: deploy. CI=1 makes wrangler fail with a readable message
 rem -- instead of waiting on a prompt we cannot see (first-run subdomain).
 set "CI=1"
+set "NO_COLOR=1"
 call npx --yes wrangler deploy --keep-vars --var "CLAIM_TOKEN:!CLAIM_TOKEN!" > "%DEPLOY_LOG%" 2>&1
 set "RC=%ERRORLEVEL%"
 set "CI="
+set "NO_COLOR="
 if not "%RC%"=="0" (
   findstr /I /C:"subdomain" "%DEPLOY_LOG%" >nul
   if not errorlevel 1 goto need_subdomain

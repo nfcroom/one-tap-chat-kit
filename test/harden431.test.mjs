@@ -50,7 +50,7 @@ function mk(delay = 0) {
 		map,
 		async get(k) { return map.get(k); },
 		async put(k, v) { await slow(); map.set(k, v); },
-		async delete(k) { await slow(); for (const key of [].concat(k)) map.delete(key); },
+		async delete(k) { if ([].concat(k).length > 128) throw new RangeError('storage.delete: at most 128 keys per call (got ' + [].concat(k).length + ')'); await slow(); for (const key of [].concat(k)) map.delete(key); },
 		async list({ prefix = '' } = {}) { await slow(); const o = new Map(); for (const [k, v] of map) if (k.startsWith(prefix)) o.set(k, v); return o; },
 		async getAlarm() { return null; }, async setAlarm() {}
 	};

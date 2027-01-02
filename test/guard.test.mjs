@@ -135,7 +135,7 @@ await test('4.3.28: the shipped setup page and workflow contain no GitHub accoun
 
 await test('4.3.28: manual links on the setup page are filled from config.js, and inert when it is empty', () => {
 	const html = fs.readFileSync(path.join(ROOT, 'site/index.html'), 'utf8');
-	const fn = html.match(/var repoBase[\s\S]*?function fillRepo\(html\) \{[\s\S]*?\n  \}/)[0];
+	const fn = html.match(/function cleanRepo[\s\S]*?function fillRepo\(html\) \{[\s\S]*?\n  \}/)[0];
 	const make = (repo) => new Function('cfg', fn + '; return fillRepo;')({ deployRepo: repo });
 	const sample = '<a href="{{repo}}/blob/main/MANUAL-EN.md#x">g</a> and <a href=\'{{repo}}/blob/main/MANUAL-ZH.md#y\'>h</a>';
 	assert.equal(make('me/kit')(sample), '<a href="https://github.com/me/kit/blob/main/MANUAL-EN.md#x">g</a> and <a href=\'https://github.com/me/kit/blob/main/MANUAL-ZH.md#y\'>h</a>');

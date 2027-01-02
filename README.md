@@ -224,7 +224,7 @@ BASE_URL=http://localhost:8787 CHROME_PATH=/path/to/chrome npm run guard:egress
 npm test
 ```
 
-Install dependencies first (`npm install`), then run the suites. Thirty-eight
+Install dependencies first (`npm install`), then run the suites. Thirty-nine
 suites run with plain Node, no test framework:
 
 - `test/aead.test.mjs` — RFC 8439 vectors, tamper rejection, and 200 random
@@ -308,6 +308,9 @@ suites run with plain Node, no test framework:
 - `test/harden431.test.mjs` — a reset or "Turn off" ends the live visitors, late writes
   are refused, the purge covers every version and says so honestly, the version
   ceiling, history read in slices, and rotation edits.
+- `test/harden432.test.mjs` — every multi-key storage delete is batched (at most 128), the
+  cleanup alarm always re-arms and gives each prefix its own allowance, the page may connect to
+  its own address only, and the setup page checks what `config.js` holds.
 
 ## Credits and license
 

@@ -1,5 +1,34 @@
 # Changelog
 
+## 4.3.32 (hardening after two more reviews of 4.3.31)
+
+No new feature; the crypto, the NFC data format and the old-tag rules are untouched.
+
+- **Storage deletes are batched.** A Durable Object delete takes at most 128 keys per call
+  (documented; a local workerd run with the SQLite backend accepted more, so the effect on
+  the platform was not reproduced, but the contract is 128). Only the mailbox purge was
+  cutting its lists up; 17 other places deleted a whole list at once. Every delete now goes
+  through one function that drops duplicates and empty keys and cuts the list into batches of
+  128. The test stores in every suite now refuse more than 128 keys per delete, and a test
+  checks that the Worker has no other direct `storage.delete` call.
+- **The cleanup alarm cannot end itself.** It always sets the next alarm, whatever happens.
+  Each kind of record (prefix) is swept separately, 1000 keys per sweep, and remembers where
+  it stopped, so a prefix with a huge backlog cannot keep the others from being cleaned. When
+  work is left the next sweep comes in 5 minutes; after a failure it waits the normal 6 hours
+  (a fault cannot become a tight loop); one failing prefix does not stop the others.
+- **Content-Security-Policy tightened.** `connect-src` no longer allows any `ws:` / `wss:`
+  host: the Worker writes `'self' wss://<this host>` into the header of every page (the host
+  is written out because older Safari does not let `'self'` cover a same-host WebSocket). The
+  `<meta>` copy of the policy in the page is gone, so there is one policy, not two that have
+  to agree. **Not checked on real Safari.**
+- Setup page: `deployRepo` must look like `owner/repo` and `portableUrl` must be an `https`
+  address, otherwise the value is treated as not configured; the brand link is relative (works
+  under a sub-path); a switched-off "Windows portable deployer" button now says why.
+- The oversize-bytes warning uses the theme's warning colour (readable in dark mode).
+- English manual: gender-neutral wording about the owner.
+- `deploy.cmd`: refuses to run from a folder whose path contains `!` (with a clear message),
+  and sets `NO_COLOR=1` for wrangler. **Not run on a real Windows machine.**
+
 ## 4.3.31 (bug fixes after two external reviews of 4.3.30)
 
 Bug fixes only: no new feature, and the crypto, the NFC data format, the Durable Object
